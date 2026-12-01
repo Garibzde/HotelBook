@@ -8,6 +8,7 @@ import {
   listRoomsQuerySchema,
   roomStatusSchema,
   updateRoomSchema,
+  availableRoomsQuerySchema
 } from "../schemas/room.schema.js";
 import * as roomService from "../services/room.service.js";
 
@@ -43,4 +44,9 @@ export async function setRoomStatus(req: Request, res: Response) {
   const { isActive } = validate(roomStatusSchema, req.body);
   const room = await roomService.setRoomStatus(req.user!, id, isActive);
   sendSuccess(res, room, isActive ? "Room activated" : "Room deactivated");
+}
+export async function listAvailableRooms(req: Request, res: Response) {
+  const query = validate(availableRoomsQuerySchema, req.query);
+  const { items, meta } = await roomService.listAvailableRooms(query);
+  sendSuccess(res, items, "OK", 200, meta);
 }

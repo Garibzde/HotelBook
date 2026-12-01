@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { paginationQuerySchema } from "./common.schema.js";
+import { dateOnlySchema ,paginationQuerySchema } from "./common.schema.js";
+import { startOfTodayUtc } from "../utils/dates.js";
 
 const roomTypes = ["SINGLE", "DOUBLE", "TWIN", "SUITE", "FAMILY"] as const;
 
@@ -39,7 +40,28 @@ export const listRoomsQuerySchema = paginationQuerySchema.extend({
   sort: z.enum(["price", "capacity", "name"]).default("price"),
   order: z.enum(["asc", "desc"]).default("asc"),
 });
+export const availableRoomsQuerySchema = paginationQuerySchema
+  .extend({
+    checkIn: dateOnlySchema,
+    checkOut: dateOnlySchema,
+    guests: z.coerce.number().int().min(1).max(10),
+    city: z.string().trim().min(1).optional(),
+    type: z.enum(roomTypes).optional(),
+    maxPrice: z.coerce.number().positive().optional(),
+    sort: z.enum(["price", "capacity", "name"]).default("price"),
+    order: z.enum(["asc", "desc"]).default("asc"),
+  })
+  .refine((data) => data.checkOut > data.checkIn, {
+    message: "checkOut must be after checkIn",
+    path: ["checkOut"],
+  })
+  .refine((data) => data.checkIn >= startOfTodayUtc(), {
+    message: "checkIn cannot be in the past",
+    path: ["checkIn"],
+  });
 
-export type CreateRoomInput = z.infer<typeof createRoomSchema>;
-export type UpdateRoomInput = z.infer<typeof updateRoomSchema>;
-export type ListRoomsQuery = z.infer<typeof listRoomsQuerySchema>;
+  
+  export type CreateRoomInput = z.infer<typeof createRoomSchema>;
+  export type UpdateRoomInput = z.infer<typeof updateRoomSchema>;
+  export type ListRoomsQuery = z.infer<typeof listRoomsQuerySchema>;
+  export type AvailableRoomsQuery = z.infer<typeof availableRoomsQuerySchema>;

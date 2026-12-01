@@ -1,13 +1,12 @@
-import bcrypt from "bcryptjs";
+import { DUMMY_HASH, hashPassword, verifyPassword } from "../utils/password.js";
 import { prisma } from "../lib/prisma.js";
 import { ConflictError, NotFoundError, UnauthorizedError } from "../lib/errors.js";
 import { signToken } from "../utils/jwt.js";
 import type { LoginInput, RegisterInput } from "../schemas/auth.schema.js";
 
-const SALT_ROUNDS = 10;
-const DUMMY_HASH = bcrypt.hashSync("dummy-password-for-timing", SALT_ROUNDS);
 
-const publicUserSelect = {
+
+export const publicUserSelect = {
   id: true,
   name: true,
   email: true,
@@ -26,7 +25,7 @@ export async function register(input: RegisterInput) {
     throw new ConflictError("Email is already registered");
   }
 
-  const passwordHash = await bcrypt.hash(input.password, SALT_ROUNDS);
+  const passwordHash = await hashPassword(input.password,);
 
   const user = await prisma.user.create({
     data: {
@@ -46,7 +45,7 @@ export async function login(input: LoginInput) {
   });
 
   const hashToCompare = user?.passwordHash ?? DUMMY_HASH;
-  const isPasswordValid = await bcrypt.compare(input.password, hashToCompare);
+  const isPasswordValid = await verifyPassword(input.password, hashToCompare);
 
   if (!user || !isPasswordValid) {
     throw new UnauthorizedError("Invalid email or password");

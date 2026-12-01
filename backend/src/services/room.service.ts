@@ -9,6 +9,8 @@ import type {
   ListRoomsQuery,
   UpdateRoomInput,
 } from "../schemas/room.schema.js";
+import { nightsBetween } from "../utils/dates.js";
+import type { AvailableRoomsQuery } from "../schemas/room.schema.js";
 
 const roomSelect = {
   id: true,
@@ -142,4 +144,69 @@ export async function setRoomStatus(user: AuthUser, id: number, isActive: boolea
     data: { isActive },
     select: roomSelect,
   });
+}
+const availableRoomSelect = {
+  ...roomSelect,
+  hotel: { select: { id: true, name: true, city: true, stars: true } },
+} as const;
+
+export async function listAvailableRooms(query: AvailableRoomsQuery) {
+  const { page, limit, checkIn, checkOut, guests, city, type, maxPrice, sort, order } = query;
+
+  const hotelWhere: Prisma.HotelWhereInput = { isActive: true };
+
+  if (city) {
+    hotelWhere.city = { equals: city, mode: "insensitive" };
+  }
+
+  const where: Prisma.RoomWhereInput = {
+    isActive: true,
+    capacity: { gte: guests },
+    hotel: hotelWhere,
+    bookings: {
+      none: {
+        status: { not: "CANCELLED" },
+        checkIn: { lt: checkOut },
+        checkOut: { gt: checkIn },
+      },
+    },
+  };
+
+  if (type) {
+    where.type = type;
+  }
+
+  if (maxPrice) {
+    where.pricePerNight = { lte: maxPrice };
+  }
+
+  const primaryOrder: Prisma.RoomOrderByWithRelationInput =
+    sort === "price"
+      ? { pricePerNight: order }
+      : sort === "capacity"
+        ? { capacity: order }
+        : { name: order };
+
+  const { skip, take } = getPagination(page, limit);
+
+  const [rooms, total] = await prisma.$transaction([
+    prisma.room.findMany({
+      where,
+      select: availableRoomSelect,
+      orderBy: [primaryOrder, { id: "asc" }],
+      skip,
+      take,
+    }),
+    prisma.room.count({ where }),
+  ]);
+
+  const nights = nightsBetween(checkIn, checkOut);
+
+  const items = rooms.map((room) => ({
+    ...room,
+    nights,
+    totalPrice: room.pricePerNight.mul(nights).toFixed(2),
+  }));
+
+  return { items, meta: buildMeta(page, limit, total) };
 }
