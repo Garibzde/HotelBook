@@ -1,10 +1,25 @@
+import type { Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../lib/prisma.js";
-import { BadRequestError, ConflictError, NotFoundError } from "../lib/errors.js";
-import { nightsBetween } from "../utils/dates.js";
-import type { CreateBookingInput } from "../schemas/booking.schema.js";
+import {
+  BadRequestError,
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+} from "../lib/errors.js";
+import { canManageHotel } from "../utils/access.js";
+import { nightsBetween, startOfTodayUtc } from "../utils/dates.js";
+import { buildMeta, getPagination } from "../utils/pagination.js";
+import type { AuthUser } from "../types/auth.js";
+import type {
+  AdminListBookingsQuery,
+  CreateBookingInput,
+  ListBookingsQuery,
+  ManageableBookingStatus,
+} from "../schemas/booking.schema.js";
 
 const bookingSelect = {
   id: true,
+  userId: true,
   roomId: true,
   checkIn: true,
   checkOut: true,
@@ -15,6 +30,7 @@ const bookingSelect = {
   room: {
     select: {
       id: true,
+      hotelId: true,
       roomNumber: true,
       name: true,
       type: true,
@@ -23,15 +39,58 @@ const bookingSelect = {
   },
 } as const;
 
+const bookingWithGuestSelect = {
+  ...bookingSelect,
+  user: { select: { id: true, name: true, email: true } },
+} as const;
+
+const REQUIRED_CURRENT_STATUS = {
+  CONFIRMED: "PENDING",
+  CHECKED_IN: "CONFIRMED",
+  COMPLETED: "CHECKED_IN",
+} as const;
+
+function buildFilters(query: ListBookingsQuery): Prisma.BookingWhereInput {
+  const where: Prisma.BookingWhereInput = {};
+
+  if (query.status) {
+    where.status = query.status;
+  }
+
+  const checkInFilter: Prisma.DateTimeFilter = {};
+
+  if (query.from) {
+    checkInFilter.gte = query.from;
+  }
+
+  if (query.to) {
+    checkInFilter.lte = query.to;
+  }
+
+  if (query.from || query.to) {
+    where.checkIn = checkInFilter;
+  }
+
+  return where;
+}
+
+function buildOrderBy(
+  sort: ListBookingsQuery["sort"],
+  order: ListBookingsQuery["order"],
+): Prisma.BookingOrderByWithRelationInput[] {
+  const primary: Prisma.BookingOrderByWithRelationInput =
+    sort === "checkIn" ? { checkIn: order } : { createdAt: order };
+
+  return [primary, { id: "desc" }];
+}
+
 export async function createBooking(userId: number, input: CreateBookingInput) {
   const { roomId, checkIn, checkOut, guests } = input;
 
   return prisma.$transaction(async (tx) => {
-    
     await tx.$queryRaw<{ id: number }[]>`
       SELECT "id" FROM "Room" WHERE "id" = ${roomId} FOR UPDATE
     `;
-
 
     const room = await tx.room.findFirst({
       where: { id: roomId, isActive: true, hotel: { isActive: true } },
@@ -42,11 +101,9 @@ export async function createBooking(userId: number, input: CreateBookingInput) {
       throw new NotFoundError("Room not found");
     }
 
-    
     if (guests > room.capacity) {
       throw new BadRequestError("Number of guests exceeds the room capacity");
     }
-
 
     const overlapping = await tx.booking.findFirst({
       where: {
@@ -62,7 +119,6 @@ export async function createBooking(userId: number, input: CreateBookingInput) {
       throw new ConflictError("Room is not available for the selected dates");
     }
 
-   
     const nights = nightsBetween(checkIn, checkOut);
     const totalPrice = room.pricePerNight.mul(nights);
 
@@ -71,4 +127,151 @@ export async function createBooking(userId: number, input: CreateBookingInput) {
       select: bookingSelect,
     });
   });
+}
+
+export async function listMyBookings(userId: number, query: ListBookingsQuery) {
+  const where: Prisma.BookingWhereInput = { ...buildFilters(query), userId };
+  const { skip, take } = getPagination(query.page, query.limit);
+
+  const [items, total] = await prisma.$transaction([
+    prisma.booking.findMany({
+      where,
+      select: bookingSelect,
+      orderBy: buildOrderBy(query.sort, query.order),
+      skip,
+      take,
+    }),
+    prisma.booking.count({ where }),
+  ]);
+
+  return { items, meta: buildMeta(query.page, query.limit, total) };
+}
+
+export async function listManagerBookings(user: AuthUser, query: ListBookingsQuery) {
+  if (user.managedHotelId === null) {
+    throw new ForbiddenError("No hotel is assigned to this manager");
+  }
+
+  const where: Prisma.BookingWhereInput = {
+    ...buildFilters(query),
+    room: { hotelId: user.managedHotelId },
+  };
+  const { skip, take } = getPagination(query.page, query.limit);
+
+  const [items, total] = await prisma.$transaction([
+    prisma.booking.findMany({
+      where,
+      select: bookingWithGuestSelect,
+      orderBy: buildOrderBy(query.sort, query.order),
+      skip,
+      take,
+    }),
+    prisma.booking.count({ where }),
+  ]);
+
+  return { items, meta: buildMeta(query.page, query.limit, total) };
+}
+
+export async function listAllBookings(query: AdminListBookingsQuery) {
+  const where: Prisma.BookingWhereInput = buildFilters(query);
+
+  if (query.userId) {
+    where.userId = query.userId;
+  }
+
+  if (query.hotelId) {
+    where.room = { hotelId: query.hotelId };
+  }
+
+  const { skip, take } = getPagination(query.page, query.limit);
+
+  const [items, total] = await prisma.$transaction([
+    prisma.booking.findMany({
+      where,
+      select: bookingWithGuestSelect,
+      orderBy: buildOrderBy(query.sort, query.order),
+      skip,
+      take,
+    }),
+    prisma.booking.count({ where }),
+  ]);
+
+  return { items, meta: buildMeta(query.page, query.limit, total) };
+}
+
+export async function getBooking(user: AuthUser, id: number) {
+  const booking = await prisma.booking.findUnique({
+    where: { id },
+    select: bookingWithGuestSelect,
+  });
+
+  const isOwner = booking?.userId === user.sub;
+
+  if (!booking || (!isOwner && !canManageHotel(user, booking.room.hotelId))) {
+    throw new NotFoundError("Booking not found");
+  }
+
+  return booking;
+}
+
+export async function cancelBooking(userId: number, id: number) {
+  const booking = await prisma.booking.findFirst({
+    where: { id, userId },
+    select: { id: true, status: true, checkIn: true },
+  });
+
+  if (!booking) {
+    throw new NotFoundError("Booking not found");
+  }
+
+  if (booking.status !== "PENDING" && booking.status !== "CONFIRMED") {
+    throw new ConflictError("Only pending or confirmed bookings can be cancelled");
+  }
+
+  if (booking.checkIn <= startOfTodayUtc()) {
+    throw new ConflictError("A booking can only be cancelled before the check-in date");
+  }
+
+  const result = await prisma.booking.updateMany({
+    where: { id, userId, status: { in: ["PENDING", "CONFIRMED"] } },
+    data: { status: "CANCELLED" },
+  });
+
+  if (result.count === 0) {
+    throw new ConflictError("Booking status has changed, please try again");
+  }
+
+  return prisma.booking.findUniqueOrThrow({ where: { id }, select: bookingSelect });
+}
+
+export async function updateBookingStatus(
+  user: AuthUser,
+  id: number,
+  status: ManageableBookingStatus,
+) {
+  const booking = await prisma.booking.findUnique({
+    where: { id },
+    select: { id: true, status: true, room: { select: { hotelId: true } } },
+  });
+
+  if (!booking || !canManageHotel(user, booking.room.hotelId)) {
+    throw new NotFoundError("Booking not found");
+  }
+
+  const requiredStatus = REQUIRED_CURRENT_STATUS[status];
+
+  if (booking.status !== requiredStatus) {
+    throw new ConflictError(`Cannot change booking status from ${booking.status} to ${status}`);
+  }
+
+  const result = await prisma.booking.updateMany({
+    where: { id, status: requiredStatus },
+    data: { status },
+  });
+
+  if (result.count === 0) {
+    throw new ConflictError("Booking status has changed, please try again");
+  }
+
+  return prisma.booking.findUniqueOrThrow({ where: { id }, select: bookingWithGuestSelect });
 }
