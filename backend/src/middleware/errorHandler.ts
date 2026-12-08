@@ -5,6 +5,8 @@ import { formatZodError } from "../utils/validate.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { logger } from "../lib/logger.js";
 import { env } from "../config/env.js";
+import multer from "multer";
+import { MAX_IMAGES } from "../config/limits.js";
 
 export function errorHandler(
   err: unknown,
@@ -22,6 +24,23 @@ export function errorHandler(
     code = err.code;
     message = err.message;
     details = err.details;
+  } else if (err instanceof multer.MulterError) {
+    statusCode = 400;
+    code = "UPLOAD_ERROR";
+    message = "File upload failed";
+
+    if (err.code === "LIMIT_FILE_SIZE") {
+      statusCode = 413;
+      code = "FILE_TOO_LARGE";
+      message = `Image is too large (maximum ${env.MAX_UPLOAD_SIZE_MB} MB)`;
+    } else if (
+      err.code === "LIMIT_FILE_COUNT" ||
+      (err.code === "LIMIT_UNEXPECTED_FILE" && err.field === "images")
+    ) {
+      message = `Too many images in one request (maximum ${MAX_IMAGES})`;
+    } else if (err.code === "LIMIT_UNEXPECTED_FILE") {
+      message = "Unexpected file field, use the field name 'images'";
+    }
   } else if (err instanceof z.ZodError) {
     statusCode = 400;
     code = "VALIDATION_ERROR";

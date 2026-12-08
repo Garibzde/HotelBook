@@ -31,7 +31,7 @@ const roomDetailSelect = {
   hotel: { select: { id: true, name: true, city: true } },
 } as const;
 
-async function getManageableRoom(user: AuthUser, id: number) {
+export async function getManageableRoom(user: AuthUser, id: number) {
   const room = await prisma.room.findUnique({
     where: { id },
     select: { id: true, hotelId: true },

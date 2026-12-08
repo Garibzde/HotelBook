@@ -11,6 +11,8 @@ const envSchema = z.object({
   LOG_LEVEL: z
     .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
     .default("info"),
+    UPLOAD_DIR: z.string().default("uploads"),
+  MAX_UPLOAD_SIZE_MB: z.coerce.number().positive().default(5)
 });
 
 const parsed = envSchema.safeParse(process.env);

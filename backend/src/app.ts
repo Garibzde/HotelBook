@@ -7,6 +7,7 @@ import { notFound } from "./middleware/notFound.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import { sendSuccess } from "./utils/response.js";
 import apiRouter from "./routes/index.js";
+import path from "node:path";
 
 const app = express();
 
@@ -23,7 +24,14 @@ app.get("/api/health", (_req, res) => {
   );
 });
 
-
+app.use(
+  "/uploads",
+  express.static(path.resolve(env.UPLOAD_DIR), {
+    setHeaders: (res) => {
+      res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+    },
+  }),
+);
 app.use("/api", apiRouter);
 
 

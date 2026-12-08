@@ -10,6 +10,8 @@ import { authenticate } from "../middleware/authenticate.js";
 import { authorize } from "../middleware/authorize.js";
 import { createRoom, listRoomsByHotel } from "../controllers/room.controller.js";
 import { listHotelReviews } from "../controllers/review.controller.js";
+import { uploadHotelImages } from "../controllers/image.controller.js";
+import { uploadImages } from "../middleware/upload.js";
 
 const router = Router();
 
@@ -21,5 +23,6 @@ router.patch("/:id/status", authenticate, authorize("ADMIN"), setHotelStatus);
 router.get("/:hotelId/rooms", listRoomsByHotel);
 router.post("/:hotelId/rooms", authenticate, authorize("ADMIN", "MANAGER"), createRoom);
 router.get("/:id/reviews", listHotelReviews);
+router.post("/:id/images", authenticate, authorize("ADMIN", "MANAGER"), uploadImages, uploadHotelImages);
 
 export default router;
