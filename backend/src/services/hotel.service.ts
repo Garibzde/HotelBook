@@ -91,7 +91,17 @@ export async function getHotel(id: number) {
     throw new NotFoundError("Hotel not found");
   }
 
-  return hotel;
+  const stats = await prisma.review.aggregate({
+    where: { booking: { room: { hotelId: id } } },
+    _avg: { rating: true },
+    _count: { _all: true },
+  });
+
+  return {
+    ...hotel,
+    averageRating: stats._avg.rating === null ? null : Math.round(stats._avg.rating * 10) / 10,
+    reviewCount: stats._count._all,
+  };
 }
 
 export async function createHotel(input: CreateHotelInput) {

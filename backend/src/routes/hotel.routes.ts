@@ -9,6 +9,7 @@ import {
 import { authenticate } from "../middleware/authenticate.js";
 import { authorize } from "../middleware/authorize.js";
 import { createRoom, listRoomsByHotel } from "../controllers/room.controller.js";
+import { listHotelReviews } from "../controllers/review.controller.js";
 
 const router = Router();
 
@@ -19,5 +20,6 @@ router.put("/:id", authenticate, authorize("ADMIN", "MANAGER"), updateHotel);
 router.patch("/:id/status", authenticate, authorize("ADMIN"), setHotelStatus);
 router.get("/:hotelId/rooms", listRoomsByHotel);
 router.post("/:hotelId/rooms", authenticate, authorize("ADMIN", "MANAGER"), createRoom);
+router.get("/:id/reviews", listHotelReviews);
 
 export default router;
