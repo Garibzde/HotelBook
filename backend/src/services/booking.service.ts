@@ -88,9 +88,9 @@ export async function createBooking(userId: number, input: CreateBookingInput) {
   const { roomId, checkIn, checkOut, guests } = input;
 
   return prisma.$transaction(async (tx) => {
-    await tx.$queryRaw<{ id: number }[]>`
+     await tx.$queryRaw<{ id: number }[]>`
       SELECT "id" FROM "Room" WHERE "id" = ${roomId} FOR UPDATE
-    `;
+    `; 
 
     const room = await tx.room.findFirst({
       where: { id: roomId, isActive: true, hotel: { isActive: true } },
@@ -115,9 +115,9 @@ export async function createBooking(userId: number, input: CreateBookingInput) {
       select: { id: true },
     });
 
-    if (overlapping) {
+     if (overlapping) {
       throw new ConflictError("Room is not available for the selected dates");
-    }
+    } 
 
     const nights = nightsBetween(checkIn, checkOut);
     const totalPrice = room.pricePerNight.mul(nights);
