@@ -19,4 +19,4 @@ export const uploadImages = multer({
 
     callback(null, true);
   },
-}).array("image", MAX_IMAGES);
+}).array("images", MAX_IMAGES);

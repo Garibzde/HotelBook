@@ -4,7 +4,7 @@ import { paginationQuerySchema } from "./common.schema.js";
 export const createHotelSchema = z.object({
   name: z.string().trim().min(2, "Name must be at least 2 characters").max(120),
   city: z.string().trim().min(2, "City must be at least 2 characters").max(80),
-  address: z.string().trim().min(5, "Address must be at least 5 characters").max(200),
+  address: z.string().trim().min(3, "Address must be at least 3 characters").max(200),
   description: z.string().trim().max(2000).optional(),
   stars: z.number().int().min(1, "Stars must be between 1 and 5").max(5, "Stars must be between 1 and 5"),
   phone: z.string().trim().max(30).optional(),
