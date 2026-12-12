@@ -21,6 +21,7 @@ const envSchema = z.object({
   AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
   UPLOAD_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(30),
   TRUST_PROXY: z.coerce.number().int().min(0).default(0),
+  PAYMENT_WEBHOOK_SECRET: z.string().min(32),
 });
 
 const parsed = envSchema.safeParse(process.env);
