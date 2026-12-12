@@ -9,6 +9,7 @@ import {
   listBookingsQuerySchema,
 } from "../schemas/booking.schema.js";
 import * as bookingService from "../services/booking.service.js";
+import * as paymentService from "../services/payment.service.js";
 
 export async function createBooking(req: Request, res: Response) {
   const input = validate(createBookingSchema, req.body);
@@ -51,4 +52,16 @@ export async function updateBookingStatus(req: Request, res: Response) {
   const { status } = validate(bookingStatusUpdateSchema, req.body);
   const booking = await bookingService.updateBookingStatus(req.user!, id, status);
   sendSuccess(res, booking, `Booking status changed to ${status}`);
+}
+
+export async function startBookingPayment(req: Request, res: Response) {
+  const { id } = validate(idParamSchema, req.params);
+  const { payment, created } = await paymentService.startPayment(req.user!.sub, id);
+
+  sendSuccess(
+    res,
+    payment,
+    created ? "Payment started" : "Payment already pending",
+    created ? 201 : 200,
+  );
 }

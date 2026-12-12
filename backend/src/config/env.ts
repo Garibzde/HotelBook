@@ -12,7 +12,15 @@ const envSchema = z.object({
     .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
     .default("info"),
     UPLOAD_DIR: z.string().default("uploads"),
-  MAX_UPLOAD_SIZE_MB: z.coerce.number().positive().default(5)
+  MAX_UPLOAD_SIZE_MB: z.coerce.number().positive().default(5),
+   RATE_LIMIT_ENABLED: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((value) => value === "true"),
+  API_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(300),
+  AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
+  UPLOAD_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(30),
+  TRUST_PROXY: z.coerce.number().int().min(0).default(0),
 });
 
 const parsed = envSchema.safeParse(process.env);

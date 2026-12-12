@@ -122,6 +122,10 @@ export async function createBooking(userId: number, input: CreateBookingInput) {
     const nights = nightsBetween(checkIn, checkOut);
     const totalPrice = room.pricePerNight.mul(nights);
 
+    if (totalPrice.gt("99999999.99")) {
+      throw new BadRequestError("Total booking price exceeds the allowed limit");
+    }
+
     return tx.booking.create({
       data: { userId, roomId, checkIn, checkOut, guests, totalPrice },
       select: bookingSelect,

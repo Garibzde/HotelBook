@@ -8,8 +8,12 @@ import { errorHandler } from "./middleware/errorHandler.js";
 import { sendSuccess } from "./utils/response.js";
 import apiRouter from "./routes/index.js";
 import path from "node:path";
+import { apiLimiter } from "./middleware/rateLimit.js";
 
 const app = express();
+if(env.TRUST_PROXY > 0){
+  app.set("trust proxy", env.TRUST_PROXY);
+}
 
 app.use(httpLogger);
 app.use(helmet());
@@ -32,6 +36,7 @@ app.use(
     },
   }),
 );
+app.use("/api", apiLimiter);
 app.use("/api", apiRouter);
 
 
