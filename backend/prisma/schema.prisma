@@ -114,6 +114,7 @@ model Booking {
 
   @@index([roomId, checkIn, checkOut])
   @@index([userId])
+  @@index([status, expiresAt])
 }
 
 model Payment {
@@ -127,6 +128,18 @@ model Payment {
   updatedAt   DateTime      @updatedAt
 
   booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  webhookEvents PaymentWebhookEvent[]
+}
+
+model PaymentWebhookEvent {
+  eventId   String        @id @db.VarChar(128)
+  paymentId Int
+  status    PaymentStatus
+  createdAt DateTime      @default(now())
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@index([paymentId])
 }
 
 model Image {

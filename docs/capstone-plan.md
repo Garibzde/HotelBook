@@ -11,7 +11,7 @@
 
 HotelBook otel rezervasiyası üçün backend API-dir. İstifadəçilər otelləri və otaqları axtarır, tarix seçib otaq rezerv edir və qalıb bitirdikdən sonra rəy yazır. Hər otelin öz meneceri var, o yalnız öz otelinin otaqlarını və rezervasiyalarını idarə edir. Admin otelləri və menecerləri idarə edir. Layihədə ən vacib məsələ eyni otağın eyni tarixə iki dəfə rezerv edilməməsidir.
 
-Əsas hissə bitəndən sonra üç əlavə də edəcəyəm: onlayn ödəniş, rezervasiya təsdiqlənəndə istifadəçinin e-poçtuna QR kodlu məktub göndərilməsi və frontend.
+Rezervasiya təsdiqi test üçün mock ödənişlə işləyir. QR kodlu check-in, e-poçt və frontend sonrakı mərhələ üçün nəzərdə tutulur.
 
 ---
 
@@ -37,7 +37,8 @@ Qeydiyyat həmişə USER yaradır. MANAGER və ADMIN hesablarını yalnız admin
 | Booking | id: Int, bookingCode: String, userId: Int, roomId: Int, checkIn: Date, checkOut: Date, guests: Int, totalPrice: Decimal, status: BookingStatus, expiresAt: DateTime?, createdAt: DateTime | İstifadəçi ilə otaq arasındakı birləşdirici model. bookingCode unikaldır (QR kod üçün), expiresAt ödəniş üçün gözləmə vaxtıdır |
 | Review | id: Int, bookingId: Int, rating: Int, comment: String?, createdAt: DateTime | Bir rezervasiyaya bir rəy (`bookingId` unikaldır) |
 | Image | id: Int, url: String, hotelId: Int?, roomId: Int?, createdAt: DateTime | Otel və ya otaq şəkli |
-| Payment (əlavə) | id: Int, bookingId: Int, amount: Decimal, status: PaymentStatus, provider: String, providerRef: String?, createdAt: DateTime | Bir rezervasiyaya bir ödəniş (`bookingId` unikaldır) |
+| Payment | id: Int, bookingId: Int, amount: Decimal, status: PaymentStatus, provider: String, providerRef: String?, createdAt: DateTime | Bir rezervasiyaya bir mock ödəniş (`bookingId` unikaldır) |
+| PaymentWebhookEvent | eventId: String, paymentId: Int, status: PaymentStatus, createdAt: DateTime | Eyni mock hadisənin təkrar işlənməsinin qarşısını alır |
 
 Enum-lar: Role (USER, MANAGER, ADMIN), RoomType (SINGLE, DOUBLE, TWIN, SUITE, FAMILY), BookingStatus (PENDING, CONFIRMED, CANCELLED, CHECKED_IN, COMPLETED), PaymentStatus (PENDING, PAID, FAILED, REFUNDED).
 
@@ -53,6 +54,7 @@ Enum-lar: Role (USER, MANAGER, ADMIN), RoomType (SINGLE, DOUBLE, TWIN, SUITE, FA
 | Room → Booking | 1–çox | Restrict |
 | User ↔ Room (Booking vasitəsilə) | çox–çox | Booking birləşdirici modeldir |
 | Booking → Payment | 1–1 | Cascade |
+| Payment → PaymentWebhookEvent | 1–çox | Cascade |
 | Booking → Review | 1–1 | Cascade |
 | Hotel → Image, Room → Image | 1–çox | Cascade |
 
@@ -93,13 +95,13 @@ Bütün yollar `/api` ilə başlayır.
 | GET | /hotels/:id/reviews | hamı | Otelin rəyləri (pagination) |
 | POST | /admin/managers | ADMIN | Menecer hesabı yaradıb otelə təyin edir |
 | GET | /health | hamı | Serverin işlədiyini yoxlayır |
+| POST | /bookings/:id/pay | sahibi | Mock ödənişi başladır və ya mövcud PENDING ödənişi qaytarır |
+| POST | /payments/webhook | imzalı mock hadisə | Ödəniş nəticəsini bir dəfə işləyir |
 
 Əlavələr (əsas hissə bitəndən sonra):
 
 | Method | Path | Kim? | Nə edir? |
 |---|---|---|---|
-| POST | /bookings/:id/pay | sahibi | Ödəniş başladır (test rejimi və ya mock) |
-| POST | /payments/webhook | ödəniş provayderi | Ödənişin nəticəsini bildirir, imza yoxlanılır |
 | POST | /bookings/verify-code | o otelin meneceri | QR koddakı kodu yoxlayır, rezervasiyanı CHECKED_IN edir |
 
 ---
@@ -116,16 +118,16 @@ Hər qayda üçün test yazacağam.
 6. İstifadəçi yalnız öz rezervasiyasına baxa və ləğv edə bilər, başqası → 404.
 7. Menecer yalnız öz otelinin otaqlarına və rezervasiyalarına toxuna bilər, başqası → 404.
 8. Ləğv yalnız PENDING və ya CONFIRMED statusda və giriş tarixindən əvvəl mümkündür → 409.
-9. Rezervasiya PENDING yaranır. Ödəniş əlavə olunana qədər menecer CONFIRMED edir, ödəniş əlavə olunandan sonra isə uğurlu ödənişlə avtomatik CONFIRMED olur. Ardıcıllıq: PENDING → CONFIRMED → CHECKED_IN → COMPLETED. Yanlış keçid → 409.
+9. Rezervasiya PENDING yaranır və uğurlu mock ödənişlə CONFIRMED olur. Əl ilə təsdiq yalnız ödənişi və son ödəniş tarixi olmayan köhnə rezervasiyalar üçündür. Ardıcıllıq PENDING → CONFIRMED → CHECKED_IN → COMPLETED. Yanlış keçid → 409.
 10. Rəyi yalnız rezervasiya sahibi, yalnız COMPLETED rezervasiyaya və bir dəfə yaza bilər → 409 (bazada `bookingId @unique`).
 11. E-poçt unikaldır və kiçik hərflə saxlanılır → 409 (bazada `@unique`).
-12. Otel və otaq silinmir, `isActive=false` edilir (bazada `onDelete: Restrict`).
+12. Otel və otaq API vasitəsilə deaktiv edilir (`isActive=false`). Bazada Booking → Room əlaqəsində `Restrict`, Room → Hotel əlaqəsində `Cascade` var.
 
 Əlavə hissənin qaydaları:
 
-13. Ödəniş yalnız PENDING rezervasiya üçün və yalnız onun sahibi tərəfindən edilə bilər. Artıq ödənilmiş rezervasiyanı təkrar ödəmək → 409.
-14. Vaxtı keçmiş (`expiresAt`) ödənilməmiş PENDING rezervasiya avtomatik CANCELLED olur və otaq yenidən boş sayılır.
-15. Ödəniş webhook-unun imzası yoxlanılır, imza səhvdirsə → 400. Eyni hadisə iki dəfə gəlsə, yalnız bir dəfə işlənir.
+13. Ödənişi yalnız PENDING rezervasiyanın sahibi başlada bilər. Mövcud PENDING ödəniş təkrar sorğuda qaytarılır. Sonlanmış ödənişi yenidən başlatmaq → 409. Ödənilmiş mock rezervasiyanın ləğvi ödənişi REFUNDED edir.
+14. Vaxtı keçmiş (`expiresAt`) PENDING rezervasiya otaq axtarışını bloklamağı dayandırır. Server dövri olaraq belə rezervasiyaları CANCELLED edir və açıq ödənişləri FAILED edir. Gecikmiş webhook → 409.
+15. Webhook imzası və `eventId`, `paymentId`, `status` sahələri yoxlanılır. Etibarsız imza və ya məzmun → 400. Eyni ID və məzmun ikinci dəfə işlənmir. Eyni ID fərqli məzmunla göndərilərsə → 409.
 16. QR koddakı kodu yalnız o otelin meneceri yoxlaya bilər, başqa otelin kodu → 404. Artıq istifadə olunmuş kod → 409.
 
 ---

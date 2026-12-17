@@ -10,6 +10,7 @@ import apiRouter from "./routes/index.js";
 import path from "node:path";
 import { apiLimiter } from "./middleware/rateLimit.js";
 import paymentRoutes from "./routes/payment.routes.js";
+import docsRoutes from "./routes/docs.routes.js";
 
 const app = express();
 if(env.TRUST_PROXY > 0){
@@ -19,7 +20,7 @@ if(env.TRUST_PROXY > 0){
 app.use(httpLogger);
 app.use(helmet());
 app.use(cors({ origin: env.CORS_ORIGIN.split(",").map((origin) => origin.trim()) }));
-
+app.use(docsRoutes);
 
 app.get("/api/health", (_req, res) => {
   sendSuccess(

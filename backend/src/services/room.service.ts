@@ -10,6 +10,7 @@ import type {
   UpdateRoomInput,
 } from "../schemas/room.schema.js";
 import { nightsBetween } from "../utils/dates.js";
+import { activeStayBookings } from "./booking-expiry.service.js";
 import type { AvailableRoomsQuery } from "../schemas/room.schema.js";
 
 const roomSelect = {
@@ -165,7 +166,7 @@ export async function listAvailableRooms(query: AvailableRoomsQuery) {
     hotel: hotelWhere,
     bookings: {
       none: {
-        status: { not: "CANCELLED" },
+        ...activeStayBookings(new Date()),
         checkIn: { lt: checkOut },
         checkOut: { gt: checkIn },
       },

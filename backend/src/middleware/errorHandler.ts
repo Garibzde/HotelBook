@@ -64,6 +64,10 @@ export function errorHandler(
     statusCode = 400;
     code = "INVALID_JSON";
     message = "Request body contains invalid JSON";
+  } else if (err instanceof Error && "type" in err && err.type === "entity.too.large") {
+    statusCode = 413;
+    code = "PAYLOAD_TOO_LARGE";
+    message = "Request body exceeds the allowed size";
   }
 
   if (statusCode >= 500) {

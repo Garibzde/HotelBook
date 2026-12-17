@@ -1,4 +1,5 @@
 import type { Prisma } from "../generated/prisma/client.js";
+import { activeStayBookings, paymentDeadline } from "./booking-expiry.service.js";
 import { prisma } from "../lib/prisma.js";
 import {
   BadRequestError,
@@ -26,6 +27,7 @@ const bookingSelect = {
   guests: true,
   totalPrice: true,
   status: true,
+  expiresAt: true,
   createdAt: true,
   room: {
     select: {
@@ -88,9 +90,9 @@ export async function createBooking(userId: number, input: CreateBookingInput) {
   const { roomId, checkIn, checkOut, guests } = input;
 
   return prisma.$transaction(async (tx) => {
-     await tx.$queryRaw<{ id: number }[]>`
+    await tx.$queryRaw<{ id: number }[]>`
       SELECT "id" FROM "Room" WHERE "id" = ${roomId} FOR UPDATE
-    `; 
+    `;
 
     const room = await tx.room.findFirst({
       where: { id: roomId, isActive: true, hotel: { isActive: true } },
@@ -105,19 +107,20 @@ export async function createBooking(userId: number, input: CreateBookingInput) {
       throw new BadRequestError("Number of guests exceeds the room capacity");
     }
 
+    const now = new Date();
     const overlapping = await tx.booking.findFirst({
       where: {
         roomId,
-        status: { not: "CANCELLED" },
+        ...activeStayBookings(now),
         checkIn: { lt: checkOut },
         checkOut: { gt: checkIn },
       },
       select: { id: true },
     });
 
-     if (overlapping) {
+    if (overlapping) {
       throw new ConflictError("Room is not available for the selected dates");
-    } 
+    }
 
     const nights = nightsBetween(checkIn, checkOut);
     const totalPrice = room.pricePerNight.mul(nights);
@@ -127,7 +130,7 @@ export async function createBooking(userId: number, input: CreateBookingInput) {
     }
 
     return tx.booking.create({
-      data: { userId, roomId, checkIn, checkOut, guests, totalPrice },
+      data: { userId, roomId, checkIn, checkOut, guests, totalPrice, expiresAt: paymentDeadline(now) },
       select: bookingSelect,
     });
   });
@@ -219,33 +222,41 @@ export async function getBooking(user: AuthUser, id: number) {
 }
 
 export async function cancelBooking(userId: number, id: number) {
-  const booking = await prisma.booking.findFirst({
-    where: { id, userId },
-    select: { id: true, status: true, checkIn: true },
+  return prisma.$transaction(async (tx) => {
+    const [locked] = await tx.$queryRaw<{ id: number }[]>`
+      SELECT "id" FROM "Booking" WHERE "id" = ${id} AND "userId" = ${userId} FOR UPDATE
+    `;
+    if (!locked) {
+      throw new NotFoundError("Booking not found");
+    }
+
+    const booking = await tx.booking.findUniqueOrThrow({
+      where: { id },
+      select: { status: true, checkIn: true },
+    });
+
+    if (booking.status !== "PENDING" && booking.status !== "CONFIRMED") {
+      throw new ConflictError("Only pending or confirmed bookings can be cancelled");
+    }
+
+    if (booking.checkIn <= startOfTodayUtc()) {
+      throw new ConflictError("A booking can only be cancelled before the check-in date");
+    }
+
+    const payment = await tx.payment.findUnique({ where: { bookingId: id } });
+    if (payment?.provider === "mock" && (payment.status === "PENDING" || payment.status === "PAID")) {
+      await tx.payment.update({
+        where: { id: payment.id },
+        data: { status: payment.status === "PAID" ? "REFUNDED" : "FAILED" },
+      });
+    }
+
+    return tx.booking.update({
+      where: { id, userId },
+      data: { status: "CANCELLED" },
+      select: bookingSelect,
+    });
   });
-
-  if (!booking) {
-    throw new NotFoundError("Booking not found");
-  }
-
-  if (booking.status !== "PENDING" && booking.status !== "CONFIRMED") {
-    throw new ConflictError("Only pending or confirmed bookings can be cancelled");
-  }
-
-  if (booking.checkIn <= startOfTodayUtc()) {
-    throw new ConflictError("A booking can only be cancelled before the check-in date");
-  }
-
-  const result = await prisma.booking.updateMany({
-    where: { id, userId, status: { in: ["PENDING", "CONFIRMED"] } },
-    data: { status: "CANCELLED" },
-  });
-
-  if (result.count === 0) {
-    throw new ConflictError("Booking status has changed, please try again");
-  }
-
-  return prisma.booking.findUniqueOrThrow({ where: { id }, select: bookingSelect });
 }
 
 export async function updateBookingStatus(
@@ -269,12 +280,18 @@ export async function updateBookingStatus(
   }
 
   const result = await prisma.booking.updateMany({
-    where: { id, status: requiredStatus },
+    where: {
+      id,
+      status: requiredStatus,
+      ...(status === "CONFIRMED" && { expiresAt: null, payment: { is: null } }),
+    },
     data: { status },
   });
 
   if (result.count === 0) {
-    throw new ConflictError("Booking status has changed, please try again");
+    throw new ConflictError(
+      status === "CONFIRMED" ? "This booking must be confirmed by payment" : "Booking status has changed, please try again",
+    );
   }
 
   return prisma.booking.findUniqueOrThrow({ where: { id }, select: bookingWithGuestSelect });
