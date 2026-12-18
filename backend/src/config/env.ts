@@ -23,6 +23,17 @@ const envSchema = z.object({
   TRUST_PROXY: z.coerce.number().int().min(0).default(0),
   PAYMENT_WEBHOOK_SECRET: z.string().min(32),
   PAYMENT_WINDOW_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
+  BOOKING_EMAIL_ENABLED: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
+  GMAIL_ADDRESS: z.string().trim().default(""),
+  GMAIL_APP_PASSWORD: z.string().transform((value) => value.replace(/\s/g, "")).default(""),
+}).superRefine((config, ctx) => {
+  if (!config.BOOKING_EMAIL_ENABLED) return;
+  if (!z.email().safeParse(config.GMAIL_ADDRESS).success) {
+    ctx.addIssue({ code: "custom", path: ["GMAIL_ADDRESS"], message: "A valid sender email is required when booking emails are enabled" });
+  }
+  if (!/^[a-zA-Z0-9]{16}$/.test(config.GMAIL_APP_PASSWORD)) {
+    ctx.addIssue({ code: "custom", path: ["GMAIL_APP_PASSWORD"], message: "A Gmail app password of 16 characters is required when booking emails are enabled" });
+  }
 });
 
 const parsed = envSchema.safeParse(process.env);

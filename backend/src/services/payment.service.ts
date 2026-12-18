@@ -2,6 +2,7 @@ import { prisma } from "../lib/prisma.js";
 import { ConflictError, NotFoundError } from "../lib/errors.js";
 import type { PaymentWebhookInput } from "../schemas/payment-webhook.schema.js";
 import { paymentDeadline } from "./booking-expiry.service.js";
+import { queueBookingConfirmation } from "./booking-email.service.js";
 
 export async function startPayment(userId: number, bookingId: number) {
   return prisma.$transaction(async (tx) => {
@@ -112,6 +113,7 @@ export async function applyPaymentWebhook(input: PaymentWebhookInput) {
         where: { id: payment.bookingId },
         data: { status: "CONFIRMED", expiresAt: null },
       });
+      await queueBookingConfirmation(tx, payment.bookingId);
     }
 
     return { eventId: input.eventId, duplicate: false };

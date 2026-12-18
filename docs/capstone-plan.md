@@ -39,6 +39,7 @@ Qeydiyyat həmişə USER yaradır. MANAGER və ADMIN hesablarını yalnız admin
 | Image | id: Int, url: String, hotelId: Int?, roomId: Int?, createdAt: DateTime | Otel və ya otaq şəkli |
 | Payment | id: Int, bookingId: Int, amount: Decimal, status: PaymentStatus, provider: String, providerRef: String?, createdAt: DateTime | Bir rezervasiyaya bir mock ödəniş (`bookingId` unikaldır) |
 | PaymentWebhookEvent | eventId: String, paymentId: Int, status: PaymentStatus, createdAt: DateTime | Eyni mock hadisənin təkrar işlənməsinin qarşısını alır |
+| BookingConfirmationEmail | bookingId: Int, attempts: Int, nextAttemptAt: DateTime, claimToken: String?, sentAt: DateTime?, discardedAt: DateTime? | Təsdiq məktubunun növbəsi və göndəriş vəziyyəti |
 
 Enum-lar: Role (USER, MANAGER, ADMIN), RoomType (SINGLE, DOUBLE, TWIN, SUITE, FAMILY), BookingStatus (PENDING, CONFIRMED, CANCELLED, CHECKED_IN, COMPLETED), PaymentStatus (PENDING, PAID, FAILED, REFUNDED).
 
@@ -55,6 +56,7 @@ Enum-lar: Role (USER, MANAGER, ADMIN), RoomType (SINGLE, DOUBLE, TWIN, SUITE, FA
 | User ↔ Room (Booking vasitəsilə) | çox–çox | Booking birləşdirici modeldir |
 | Booking → Payment | 1–1 | Cascade |
 | Payment → PaymentWebhookEvent | 1–çox | Cascade |
+| Booking → BookingConfirmationEmail | 1–1 | Cascade |
 | Booking → Review | 1–1 | Cascade |
 | Hotel → Image, Room → Image | 1–çox | Cascade |
 
@@ -129,6 +131,7 @@ Hər qayda üçün test yazacağam.
 14. Vaxtı keçmiş (`expiresAt`) PENDING rezervasiya otaq axtarışını bloklamağı dayandırır. Server dövri olaraq belə rezervasiyaları CANCELLED edir və açıq ödənişləri FAILED edir. Gecikmiş webhook → 409.
 15. Webhook imzası və `eventId`, `paymentId`, `status` sahələri yoxlanılır. Etibarsız imza və ya məzmun → 400. Eyni ID və məzmun ikinci dəfə işlənmir. Eyni ID fərqli məzmunla göndərilərsə → 409.
 16. QR koddakı kodu yalnız o otelin meneceri yoxlaya bilər, başqa otelin kodu → 404. Artıq istifadə olunmuş kod → 409.
+17. E-poçt göndərişi aktiv olduqda rezervasiya `CONFIRMED` statusuna keçən transaction-da unikal məktub tapşırığı yaranır. QR yalnız `bookingCode` saxlayır. SMTP xətası rezervasiya və ödəniş statusunu dəyişmir.
 
 ---
 

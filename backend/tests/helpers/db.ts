@@ -8,6 +8,6 @@ export async function resetDatabase() {
   }
 
   await prisma.$executeRawUnsafe(
-    `TRUNCATE TABLE "Review", "Payment", "Booking", "Image", "Room", "User", "Hotel" RESTART IDENTITY CASCADE`,
+    `TRUNCATE TABLE "BookingConfirmationEmail", "Review", "Payment", "Booking", "Image", "Room", "User", "Hotel" RESTART IDENTITY CASCADE`,
   );
 }

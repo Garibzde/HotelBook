@@ -27,12 +27,13 @@ HotelBook is a multi-hotel reservation REST API. Guests (USER) search hotels and
 - Success responses use `sendSuccess(res, data, message, status)`. Error responses are formatted only by errorHandler.
 
 ## Models
-- User (role: USER | MANAGER | ADMIN, managedHotelId?), Hotel, Room, Booking, Review, Image, Payment, PaymentWebhookEvent.
+- User (role: USER | MANAGER | ADMIN, managedHotelId?), Hotel, Room, Booking, Review, Image, Payment, PaymentWebhookEvent, BookingConfirmationEmail.
 - Hotel 1-n Room. Hotel 1-n User (managers, onDelete SetNull). Hotel/Room 1-n Image.
 - User 1-n Booking, Room 1-n Booking (both Restrict). User n-n Room through Booking
   (checkIn, checkOut, guests, totalPrice, status, createdAt).
 - Booking 1-1 Payment, Booking 1-1 Review (both Cascade).
 - Payment 1-n PaymentWebhookEvent (Cascade). Each event ID is unique.
+- Booking 1-1 BookingConfirmationEmail (Cascade). It stores the durable email delivery queue.
 - Room number is unique per hotel: `@@unique([hotelId, roomNumber])`.
 
 ## Business rules (every rule must have a test)
@@ -52,6 +53,7 @@ HotelBook is a multi-hotel reservation REST API. Guests (USER) search hotels and
 - Hotels and rooms are never deleted, only deactivated (`isActive = false`).
 - The booking owner can start a mock payment within the pending booking's payment window. Other users receive 404. Invalid state or expired window returns 409. Repeated requests return the existing PENDING payment.
 - Webhook signatures use HMAC-SHA256 over the body bytes. Invalid signatures or payloads return 400. Repeated events are processed once. Reusing an event ID with different fields returns 409.
+- With booking emails enabled, confirming a booking queues one email in the same transaction. The QR contains only bookingCode. SMTP retries must preserve the confirmed booking and never log the sender credentials or QR code.
 - FAILED payments leave bookings PENDING until expiry or cancellation. Expiry releases the room and the server cancels the booking and marks an open attempt FAILED. Cancelling a paid mock booking marks the payment REFUNDED.
 
 ## Security

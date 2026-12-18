@@ -11,6 +11,7 @@ import { canManageHotel } from "../utils/access.js";
 import { nightsBetween, startOfTodayUtc } from "../utils/dates.js";
 import { buildMeta, getPagination } from "../utils/pagination.js";
 import type { AuthUser } from "../types/auth.js";
+import { queueBookingConfirmation } from "./booking-email.service.js";
 import type {
   AdminListBookingsQuery,
   CreateBookingInput,
@@ -279,20 +280,23 @@ export async function updateBookingStatus(
     throw new ConflictError(`Cannot change booking status from ${booking.status} to ${status}`);
   }
 
-  const result = await prisma.booking.updateMany({
-    where: {
-      id,
-      status: requiredStatus,
-      ...(status === "CONFIRMED" && { expiresAt: null, payment: { is: null } }),
-    },
-    data: { status },
+  return prisma.$transaction(async (tx) => {
+    const result = await tx.booking.updateMany({
+      where: {
+        id,
+        status: requiredStatus,
+        ...(status === "CONFIRMED" && { expiresAt: null, payment: { is: null } }),
+      },
+      data: { status },
+    });
+
+    if (result.count === 0) {
+      throw new ConflictError(
+        status === "CONFIRMED" ? "This booking must be confirmed by payment" : "Booking status has changed, please try again",
+      );
+    }
+
+    if (status === "CONFIRMED") await queueBookingConfirmation(tx, id);
+    return tx.booking.findUniqueOrThrow({ where: { id }, select: bookingWithGuestSelect });
   });
-
-  if (result.count === 0) {
-    throw new ConflictError(
-      status === "CONFIRMED" ? "This booking must be confirmed by payment" : "Booking status has changed, please try again",
-    );
-  }
-
-  return prisma.booking.findUniqueOrThrow({ where: { id }, select: bookingWithGuestSelect });
 }

@@ -111,10 +111,24 @@ model Booking {
   room    Room     @relation(fields: [roomId], references: [id], onDelete: Restrict)
   payment Payment?
   review  Review?
+  confirmationEmail BookingConfirmationEmail?
 
   @@index([roomId, checkIn, checkOut])
   @@index([userId])
   @@index([status, expiresAt])
+}
+
+model BookingConfirmationEmail {
+  bookingId     Int       @id
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime  @default(now())
+  claimToken    String?
+  sentAt        DateTime?
+  discardedAt   DateTime?
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([sentAt, discardedAt, nextAttemptAt])
 }
 
 model Payment {

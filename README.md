@@ -1,5 +1,36 @@
 # HotelBook backend
 
+## HotelBook frontend
+
+React və TypeScript interfeysi Azərbaycan dilində istiqamət və otaq axtarışını, hesabı, rezervasiyaları və mock ödənişin başladılmasını dəstəkləyir. Otel siyahısı və qiymətlər mövcud REST API-dən gəlir. İstiqamət illüstrasiyaları yaradılmış editor foto üslublu vizuallardır.
+
+Backend işə düşdükdən sonra **`frontend` qovluğunda**:
+
+```powershell
+npm ci
+npm run dev
+```
+
+[Frontend](http://127.0.0.1:5173) standart olaraq `/api` və `/uploads` sorğularını `http://localhost:5000` ünvanına yönləndirir. Fərqli port üçün `frontend/.env.local` faylında `HOTELBOOK_API_ORIGIN` təyin et. Statik production hosting-də bu yolları reverse proxy ilə backend-ə yönləndir və ya build zamanı `VITE_API_ORIGIN` təyin et. İkinci halda backend-in `CORS_ORIGIN` ayarına frontend ünvanını əlavə et.
+
+İnterfeys mock ödənişi başladır və ödəniş ID-sini göstərir. Demo təsdiqi aşağıdakı imzalı webhook addımı ilə göndərilir. Sonra rezervasiyaların siyahısını yenilə.
+
+`ADMIN` və `MANAGER` hesabları giriş etdikdə idarəetmə paneli açılır. Admin otelləri, otaqları, rezervasiyaları və menecer hesablarının yaradılmasını idarə edir. Menecer yalnız təyin edilmiş otelin məlumatlarına, otaqlarına və rezervasiyalarına aid idarəetmə əməliyyatlarını görür. Açıq API siyahılarında deaktiv qeydlər görünmədiyi üçün statusu bərpa etmək üçün paneldə həmin qeydin ID-sini daxil etmək olar.
+
+**`frontend` qovluğunda** yoxlamalar:
+
+```powershell
+npm run lint
+npm run typecheck
+npx playwright install chromium
+npm test
+npm run build
+```
+
+Canlı backend və demo otelləri hazırdırsa, Playwright testləri üçün eyni qovluqda `$env:HOTELBOOK_LIVE_TEST = '1'` təyin et. Bu əlavə yoxlama canlı API-dən mövcud otelləri və otaqları oxuyur.
+
+## Backend
+
 HotelBook çox otelli rezervasiya REST API-sidir. `USER` boş otaq axtarır, rezervasiya edir və mock ödəniş başladır. `MANAGER` yalnız təyin olunduğu oteli idarə edir. `ADMIN` otelləri və menecer hesablarını idarə edir.
 
 Node.js 24, Express 5, TypeScript, PostgreSQL 16, Prisma 7, Zod 4, JWT və Vitest istifadə olunur. Əsas əlaqələr [ER diaqramında](docs/er.png), ödəniş hadisələri daxil olmaqla aktual modellər [Prisma sxemində](backend/prisma/schema.prisma), biznes qaydaları isə [layihə planında](docs/capstone-plan.md) göstərilir.
@@ -101,6 +132,26 @@ Invoke-RestMethod @request
 | Ödəniş pəncərəsi bağlanır | Otaq yenidən axtarışda görünür. Server təxminən hər 60 saniyədə vaxtı bitmiş rezervasiyaları ləğv edir. |
 
 Yeni rezervasiyanı yalnız uğurlu mock ödəniş təsdiqləyir. Əl ilə təsdiq ödənişi və deadline-ı olmayan köhnə rezervasiyalar üçündür. Ödənilmiş mock rezervasiya girişdən əvvəl ləğv ediləndə ödəniş `REFUNDED` olur. Bu demo pul köçürmür.
+
+## Gmail ilə QR təsdiq məktubu
+
+Gmail göndərişini aktivləşdirdikdən sonra yeni rezervasiya `CONFIRMED` statusuna keçəndə hesabın e-poçt ünvanına otel, otaq nömrəsi, tarixlər, məbləğ və unikal rezervasiya QR kodu olan məktub göndərilir. QR kodun məzmunu yalnız `bookingCode` dəyəridir.
+
+1. Göndərən Google hesabında ikiaddımlı doğrulamanı aktiv et və [App Password](https://myaccount.google.com/apppasswords) yarat. Google-un [App Password təlimatı](https://support.google.com/accounts/answer/185833) əlavə məlumat verir.
+2. `backend/.env` faylında aşağıdakı dəyərləri doldur. Gizli açar yalnız lokal `.env` faylında qalmalıdır.
+
+   ```dotenv
+   BOOKING_EMAIL_ENABLED=true
+   GMAIL_ADDRESS=your-sender@gmail.com
+   GMAIL_APP_PASSWORD=your-16-character-app-password
+   ```
+
+3. Docker istifadə edirsənsə, **repo kökündə** `docker compose up --build -d` işlət. Lokal Node.js istifadə edirsənsə, **`backend` qovluğunda** `npm ci` və `npm exec -- prisma migrate deploy`, `npm exec -- prisma generate` əmrlərini işlət və `npm run dev` ilə serveri aç.
+4. Frontend-də öz e-poçt ünvanınla yeni hesab yarat, rezervasiya et və yuxarıdakı imzalı mock webhook ilə ödənişi təsdiqlə. E-poçtun həmin ünvana gəlməsini gözlə. Göndəriş növbəsi təxminən hər 15 saniyədə yoxlanılır.
+
+Məktub növbəsi rezervasiya təsdiqi ilə eyni transaction-da yaradılır. Təkrar webhook ikinci göndəriş tapşırığı yaratmır. SMTP xətalarında göndəriş yenidən sınanır. SMTP qəbulundan dərhal sonra server dayanarsa, növbənin təkrar işə düşməsi eyni məktubun təkrar çatmasına səbəb ola bilər. QR kodun check-in üçün avtomatik yoxlanılması ayrıca API funksiyasıdır.
+
+Avtomatik `booking-email.test.ts` testi göndəriş növbəsini, QR məzmununu və MIME məktubunu lokal transport ilə yoxlayır. Real Gmail hesabına qoşulmaq üçün göndərən hesabın App Password məlumatı tələb olunur.
 
 ## Test və build
 
