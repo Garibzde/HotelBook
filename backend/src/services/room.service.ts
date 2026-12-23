@@ -152,7 +152,7 @@ const availableRoomSelect = {
 } as const;
 
 export async function listAvailableRooms(query: AvailableRoomsQuery) {
-  const { page, limit, checkIn, checkOut, guests, city, type, maxPrice, sort, order } = query;
+  const { page, limit, checkIn, checkOut, guests, city, hotelId, type, maxPrice, sort, order } = query;
 
   const hotelWhere: Prisma.HotelWhereInput = { isActive: true };
 
@@ -164,6 +164,7 @@ export async function listAvailableRooms(query: AvailableRoomsQuery) {
     isActive: true,
     capacity: { gte: guests },
     hotel: hotelWhere,
+    ...(hotelId && { hotelId }),
     bookings: {
       none: {
         ...activeStayBookings(new Date()),

@@ -40,6 +40,7 @@ const bookingSelect = {
       hotel: { select: { id: true, name: true, city: true } },
     },
   },
+  review: { select: { rating: true, comment: true } },
 } as const;
 
 const bookingWithGuestSelect = {

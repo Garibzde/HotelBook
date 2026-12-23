@@ -5,6 +5,7 @@ import {
   getBooking,
   listAllBookings,
   listMyBookings,
+  payBookingWithCard,
   updateBookingStatus,
   startBookingPayment,
 } from "../controllers/booking.controller.js";
@@ -22,5 +23,6 @@ router.patch("/:id/cancel", authenticate, authorize("USER"), cancelBooking);
 router.patch("/:id/status", authenticate, authorize("MANAGER", "ADMIN"), updateBookingStatus);
 router.post("/:id/review", authenticate, authorize("USER"), createReview);
 router.post("/:id/pay", authenticate, authorize("USER"), startBookingPayment);
+router.post("/:id/pay/card", authenticate, authorize("USER"), payBookingWithCard);
 
 export default router;

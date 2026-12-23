@@ -46,6 +46,7 @@ export const availableRoomsQuerySchema = paginationQuerySchema
     checkOut: dateOnlySchema,
     guests: z.coerce.number().int().min(1).max(10),
     city: z.string().trim().min(1).optional(),
+    hotelId: z.coerce.number().int().positive().max(2_147_483_647).optional(),
     type: z.enum(roomTypes).optional(),
     maxPrice: z.coerce.number().positive().optional(),
     sort: z.enum(["price", "capacity", "name"]).default("price"),

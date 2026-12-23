@@ -1,8 +1,16 @@
 import nodemailer from "nodemailer";
 import { env } from "../config/env.js";
-import type { SendBookingEmail } from "../services/booking-email.service.js";
 
-export function createGmailSender(): SendBookingEmail {
+export type EmailMessage = {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+  messageId?: string;
+  attachments?: { filename: string; content: Buffer; contentType: string; cid: string }[];
+};
+
+export function createGmailSender(): (message: EmailMessage) => Promise<void> {
   const transport = nodemailer.createTransport({
     host: "smtp.gmail.com",
     port: 465,
@@ -16,7 +24,7 @@ export function createGmailSender(): SendBookingEmail {
   return async (message) => {
     const result = await transport.sendMail({ from: { name: "HotelBook", address: env.GMAIL_ADDRESS }, ...message });
     if (result.accepted.length === 0 || result.rejected.length > 0) {
-      throw new Error("Gmail did not accept the booking confirmation");
+      throw new Error("Gmail did not accept the message");
     }
   };
 }

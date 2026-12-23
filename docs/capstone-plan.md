@@ -11,7 +11,7 @@
 
 HotelBook otel rezervasiyası üçün backend API-dir. İstifadəçilər otelləri və otaqları axtarır, tarix seçib otaq rezerv edir və qalıb bitirdikdən sonra rəy yazır. Hər otelin öz meneceri var, o yalnız öz otelinin otaqlarını və rezervasiyalarını idarə edir. Admin otelləri və menecerləri idarə edir. Layihədə ən vacib məsələ eyni otağın eyni tarixə iki dəfə rezerv edilməməsidir.
 
-Rezervasiya təsdiqi test üçün mock ödənişlə işləyir. QR kodlu check-in, e-poçt və frontend sonrakı mərhələ üçün nəzərdə tutulur.
+Rezervasiya təsdiqi test üçün mock ödənişlə işləyir. Təsdiqdən sonra istifadəçiyə QR kodlu e-poçt göndərilir və React frontend mövcuddur. QR koddan check-in yoxlaması (`/bookings/verify-code`) hələ yazılmayıb.
 
 ---
 
@@ -72,6 +72,8 @@ Bütün yollar `/api` ilə başlayır.
 |---|---|---|---|
 | POST | /auth/register | hamı | USER hesabı yaradır |
 | POST | /auth/login | hamı | Giriş, token qaytarır |
+| POST | /auth/forgot-password | hamı | USER hesabına şifrə bərpası linki göndərir |
+| POST | /auth/reset-password | linki olan | Yeni şifrə təyin edir |
 | GET | /auth/me | giriş etmiş | Öz məlumatı |
 | GET | /hotels | hamı | Otel siyahısı (pagination, filter: city, stars, search, sort) |
 | GET | /hotels/:id | hamı | Otel detalı |
@@ -80,7 +82,7 @@ Bütün yollar `/api` ilə başlayır.
 | PATCH | /hotels/:id/status | ADMIN | Oteli aktiv/deaktiv edir |
 | POST | /hotels/:id/images | ADMIN, o otelin meneceri | Otel şəkli yükləyir |
 | GET | /hotels/:hotelId/rooms | hamı | Otelin otaqları (pagination, filter: type, maxPrice, capacity) |
-| GET | /rooms/available | hamı | Tarixə görə boş otaqlar (checkIn, checkOut, guests, city, type, maxPrice, pagination) |
+| GET | /rooms/available | hamı | Tarixə görə boş otaqlar (checkIn, checkOut, guests, city, hotelId, type, maxPrice, pagination) |
 | GET | /rooms/:id | hamı | Otaq detalı |
 | POST | /hotels/:hotelId/rooms | ADMIN, o otelin meneceri | Otaq yaradır |
 | PUT | /rooms/:id | ADMIN, o otelin meneceri | Otağı dəyişir |
@@ -98,6 +100,7 @@ Bütün yollar `/api` ilə başlayır.
 | POST | /admin/managers | ADMIN | Menecer hesabı yaradıb otelə təyin edir |
 | GET | /health | hamı | Serverin işlədiyini yoxlayır |
 | POST | /bookings/:id/pay | sahibi | Mock ödənişi başladır və ya mövcud PENDING ödənişi qaytarır |
+| POST | /bookings/:id/pay/card | sahibi | Test kartı ilə ödəyir və rezervasiyanı təsdiqləyir |
 | POST | /payments/webhook | imzalı mock hadisə | Ödəniş nəticəsini bir dəfə işləyir |
 
 Əlavələr (əsas hissə bitəndən sonra):
@@ -127,11 +130,12 @@ Hər qayda üçün test yazacağam.
 
 Əlavə hissənin qaydaları:
 
-13. Ödənişi yalnız PENDING rezervasiyanın sahibi başlada bilər. Mövcud PENDING ödəniş təkrar sorğuda qaytarılır. Sonlanmış ödənişi yenidən başlatmaq → 409. Ödənilmiş mock rezervasiyanın ləğvi ödənişi REFUNDED edir.
+13. Ödənişi yalnız PENDING rezervasiyanın sahibi başlada bilər. Mövcud PENDING ödəniş təkrar sorğuda qaytarılır. Sonlanmış ödənişi yenidən başlatmaq → 409. Ödənilmiş mock rezervasiyanın ləğvi ödənişi REFUNDED edir. Yalnız test kartları qəbul olunur, kart məlumatı saxlanılmır. Rədd edilən kart → 400, ödəniş PENDING qalır.
 14. Vaxtı keçmiş (`expiresAt`) PENDING rezervasiya otaq axtarışını bloklamağı dayandırır. Server dövri olaraq belə rezervasiyaları CANCELLED edir və açıq ödənişləri FAILED edir. Gecikmiş webhook → 409.
 15. Webhook imzası və `eventId`, `paymentId`, `status` sahələri yoxlanılır. Etibarsız imza və ya məzmun → 400. Eyni ID və məzmun ikinci dəfə işlənmir. Eyni ID fərqli məzmunla göndərilərsə → 409.
 16. QR koddakı kodu yalnız o otelin meneceri yoxlaya bilər, başqa otelin kodu → 404. Artıq istifadə olunmuş kod → 409.
 17. E-poçt göndərişi aktiv olduqda rezervasiya `CONFIRMED` statusuna keçən transaction-da unikal məktub tapşırığı yaranır. QR yalnız `bookingCode` saxlayır. SMTP xətası rezervasiya və ödəniş statusunu dəyişmir.
+18. Şifrə bərpası linki 30 dəqiqə və bir dəfə işləyir, etibarsız link → 400. Cavab email-in qeydiyyatda olub-olmadığını bildirmir. Şifrə dəyişəndə köhnə girişlər bağlanır.
 
 ---
 
@@ -154,7 +158,7 @@ Hər qayda üçün test yazacağam.
 | 1 | Repo, Prisma schema, migration, auth (qeydiyyat, giriş, `/me`, rol yoxlaması) | 25 noyabr |
 | 2 | Əsas CRUD (otel, otaq, menecer yaratma) + Zod + error handling + pagination və filter | 26 noyabr – 2 dekabr |
 | 3 | Biznes qaydaları (rezervasiya, ləğv, status, rəy) + şəkil yükləmə + testlər | 3 – 9 dekabr |
-| 4 | OpenAPI (Swagger), Docker, deploy, README | 10 – 14 dekabr |
+| 4 | OpenAPI (Swagger), Helmet/CORS/rate limit, Docker, CI (GitHub Actions), deploy, README | 10 – 14 dekabr |
 | Ehtiyat | Düzəlişlər və təhvil | 15 – 16 dekabr |
 | Əlavələr | Əvvəl ödəniş, sonra QR kod və e-poçt, sonra frontend | Əsas hissə bitəndən sonra |
 
@@ -198,5 +202,5 @@ Digər dörd tövsiyə ilə razıyam. İkiqat rezervasiyanın qarşısının al�
 
 ## 10. CLAUDE.md
 
-- [ ] CLAUDE.md yazıldı və yoxlandı
-- [ ] Biznes qaydaları planla eynidir
+- [x] CLAUDE.md yazıldı və yoxlandı
+- [x] Biznes qaydaları planla eynidir

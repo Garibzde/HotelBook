@@ -70,7 +70,7 @@ export async function createUser(
     },
   });
 
-  return { user, token: signToken(user.id) };
+  return { user, token: signToken(user.id, user.passwordHash) };
 }
 
 export async function createBookingRecord(data: {

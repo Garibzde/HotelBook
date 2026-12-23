@@ -1,5 +1,6 @@
 import bcrypt from "bcryptjs";
 import { prisma } from "../src/lib/prisma.js";
+import { hotelCreateData, regionalHotels, regionalRoomCount } from "./regional-hotels.js";
 
 const makeRooms = (basePrice: number) => [
   { roomNumber: "101", name: "Standard Single", type: "SINGLE" as const, pricePerNight: basePrice, capacity: 1 },
@@ -58,6 +59,10 @@ async function main() {
     },
   });
 
+  for (const hotel of regionalHotels) {
+    await prisma.hotel.create({ data: hotelCreateData(hotel) });
+  }
+
   const hash = (password: string) => bcrypt.hash(password, 10);
 
   await prisma.user.createMany({
@@ -71,7 +76,7 @@ async function main() {
     ],
   });
 
-  console.log("Seed completed: 3 hotels, 15 rooms, 6 users");
+  console.log(`Seed completed: ${3 + regionalHotels.length} hotels, ${15 + regionalRoomCount} rooms, 6 users`);
 }
 
 main()

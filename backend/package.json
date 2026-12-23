@@ -7,6 +7,7 @@
     "dev": "nodemon",
     "build": "tsc",
     "start": "node dist/server.js",
+    "db:add-hotels": "tsx prisma/add-regional-hotels.ts",
     "typecheck": "tsc -p tsconfig.test.json --noEmit",
     "test": "dotenv -e .env.test -- vitest run",
     "test:watch": "dotenv -e .env.test -- vitest"

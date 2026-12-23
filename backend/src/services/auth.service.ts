@@ -36,7 +36,7 @@ export async function register(input: RegisterInput) {
     select: publicUserSelect,
   });
 
-  return { user, token: signToken(user.id) };
+  return { user, token: signToken(user.id, passwordHash) };
 }
 
 export async function login(input: LoginInput) {
@@ -51,9 +51,9 @@ export async function login(input: LoginInput) {
     throw new UnauthorizedError("Invalid email or password");
   }
 
-  const { passwordHash: _passwordHash, ...publicUser } = user;
+  const { passwordHash, ...publicUser } = user;
 
-  return { user: publicUser, token: signToken(user.id) };
+  return { user: publicUser, token: signToken(user.id, passwordHash) };
 }
 export async function getProfile(userId: number) {
   const user = await prisma.user.findUnique({

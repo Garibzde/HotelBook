@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import { prisma } from "../lib/prisma.js";
 import { UnauthorizedError } from "../lib/errors.js";
-import { verifyToken } from "../utils/jwt.js";
+import { isCurrentPassword, verifyToken } from "../utils/jwt.js";
 
 export async function authenticate(req: Request, _res: Response, next: NextFunction) {
   const header = req.headers.authorization;
@@ -11,14 +11,14 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
   }
 
   const token = header.slice("Bearer ".length).trim();
-  const userId = verifyToken(token);
+  const { userId, passwordVersion } = verifyToken(token);
 
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { id: true, role: true, managedHotelId: true },
+    select: { id: true, role: true, managedHotelId: true, passwordHash: true },
   });
 
-  if (!user) {
+  if (!user || !isCurrentPassword(passwordVersion, user.passwordHash)) {
     throw new UnauthorizedError("Authentication required");
   }
 

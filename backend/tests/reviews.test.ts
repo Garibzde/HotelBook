@@ -55,6 +55,15 @@ describe("POST /api/bookings/:id/review", () => {
     expect(await prisma.review.count({ where: { bookingId: booking.id } })).toBe(1);
   });
 
+  it("returns the review with the guest's own bookings", async () => {
+    const { guest, booking } = await setupBooking();
+    const mine = () => request(app).get("/api/bookings/my").set(auth(guest.token));
+
+    expect((await mine()).body.data[0].review).toBeNull();
+    await postReview(booking.id, guest.token, { rating: 4, comment: "Quiet room" });
+    expect((await mine()).body.data[0].review).toEqual({ rating: 4, comment: "Quiet room" });
+  });
+
   it("allows only one review per booking (rule 10)", async () => {
     const { guest, booking } = await setupBooking();
 

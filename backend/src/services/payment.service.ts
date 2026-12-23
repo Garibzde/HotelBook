@@ -1,5 +1,6 @@
 import { prisma } from "../lib/prisma.js";
-import { ConflictError, NotFoundError } from "../lib/errors.js";
+import { BadRequestError, ConflictError, NotFoundError } from "../lib/errors.js";
+import type { CardPaymentInput } from "../schemas/card-payment.schema.js";
 import type { PaymentWebhookInput } from "../schemas/payment-webhook.schema.js";
 import { paymentDeadline } from "./booking-expiry.service.js";
 import { queueBookingConfirmation } from "./booking-email.service.js";
@@ -64,6 +65,24 @@ export async function startPayment(userId: number, bookingId: number) {
   });
 }
 
+export async function payWithTestCard(userId: number, bookingId: number, card: CardPaymentInput) {
+  const { payment } = await startPayment(userId, bookingId);
+
+ 
+  if (!card.approved) {
+    throw new BadRequestError("Card was declined");
+  }
+
+  
+  await applyPaymentWebhook({ eventId: `mock-card-${payment.id}`, paymentId: payment.id, status: "PAID" });
+
+  const [paid, queuedEmails] = await Promise.all([
+    prisma.payment.findFirstOrThrow({ where: { id: payment.id, booking: { userId } } }),
+    prisma.bookingConfirmationEmail.count({ where: { bookingId } }),
+  ]);
+  return { ...paid, confirmationEmailQueued: queuedEmails > 0 };
+}
+
 export async function applyPaymentWebhook(input: PaymentWebhookInput) {
   return prisma.$transaction(async (tx) => {
     const payment = await tx.payment.findFirst({
@@ -74,7 +93,7 @@ export async function applyPaymentWebhook(input: PaymentWebhookInput) {
       throw new NotFoundError("Payment not found");
     }
 
-    // Use the same room lock as booking creation before checking the payment deadline.
+    
     await tx.$queryRaw`
       SELECT "id" FROM "Room" WHERE "id" = ${payment.booking.roomId} FOR UPDATE
     `;

@@ -49,6 +49,26 @@ export const registerLimiter = createLimiter({
   message: "Too many registrations from this address, please try again later",
 });
 
+export const forgotPasswordLimiter = createLimiter({
+  windowMs: HOUR,
+  limit: env.AUTH_RATE_LIMIT_MAX,
+  message: "Too many password reset requests, please try again later",
+});
+
+// Stops one mailbox from being flooded from many addresses. Unknown emails are counted the same way.
+export const forgotPasswordEmailLimiter = createLimiter({
+  windowMs: HOUR,
+  limit: 5,
+  keyGenerator: (req) => String(req.body?.email ?? "").trim().toLowerCase().slice(0, 254),
+  message: "Too many password reset requests, please try again later",
+});
+
+export const resetPasswordLimiter = createLimiter({
+  windowMs: 15 * MINUTE,
+  limit: env.AUTH_RATE_LIMIT_MAX,
+  message: "Too many password reset attempts, please try again later",
+});
+
 export const uploadLimiter = createLimiter({
   windowMs: HOUR,
   limit: env.UPLOAD_RATE_LIMIT_MAX,

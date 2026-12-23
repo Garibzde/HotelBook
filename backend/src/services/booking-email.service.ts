@@ -4,6 +4,7 @@ import { env } from "../config/env.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { logger } from "../lib/logger.js";
 import { prisma } from "../lib/prisma.js";
+import { escapeHtml } from "../utils/html.js";
 
 const CLAIM_MS = 5 * 60 * 1000;
 const MAX_RETRY_DELAY_MS = 60 * 60 * 1000;
@@ -38,10 +39,6 @@ export async function queueBookingConfirmation(tx: Prisma.TransactionClient, boo
   if (!env.BOOKING_EMAIL_ENABLED) return;
 
   await tx.bookingConfirmationEmail.createMany({ data: { bookingId }, skipDuplicates: true });
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]!);
 }
 
 function bookingDate(date: Date): string {

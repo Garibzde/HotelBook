@@ -47,11 +47,12 @@ HotelBook is a multi-hotel reservation REST API. Guests (USER) search hotels and
 - A user can only view and cancel their own bookings; anyone else -> 404.
 - A manager can only touch rooms and bookings of their own hotel; anyone else -> 404.
 - Cancel is allowed only in PENDING or CONFIRMED status and before check-in -> otherwise 409.
-- Status flow: PENDING -> CONFIRMED -> CHECKED_IN -> COMPLETED (CANCELLED separately); invalid transition -> 409. A signed mock PAID event confirms a new booking. Manual confirmation applies only to legacy bookings with neither a payment deadline nor a payment.
+- Status flow: PENDING -> CONFIRMED -> CHECKED_IN -> COMPLETED (CANCELLED separately); invalid transition -> 409. A signed mock PAID event or an approved test card confirms a new booking. Manual confirmation applies only to legacy bookings with neither a payment deadline nor a payment.
 - A review can only be written once, by the booking owner, for a COMPLETED booking -> otherwise 409.
 - Email is unique and stored lowercase -> 409 on duplicate.
 - Hotels and rooms are never deleted, only deactivated (`isActive = false`).
 - The booking owner can start a mock payment within the pending booking's payment window. Other users receive 404. Invalid state or expired window returns 409. Repeated requests return the existing PENDING payment.
+- Card payment (`POST /bookings/:id/pay/card`) accepts only the published test cards. Card data is never stored, logged or returned. A declined card returns 400 and leaves the payment PENDING, so another card can be tried.
 - Webhook signatures use HMAC-SHA256 over the body bytes. Invalid signatures or payloads return 400. Repeated events are processed once. Reusing an event ID with different fields returns 409.
 - With booking emails enabled, confirming a booking queues one email in the same transaction. The QR contains only bookingCode. SMTP retries must preserve the confirmed booking and never log the sender credentials or QR code.
 - FAILED payments leave bookings PENDING until expiry or cancellation. Expiry releases the room and the server cancels the booking and marks an open attempt FAILED. Cancelling a paid mock booking marks the payment REFUNDED.
@@ -61,9 +62,20 @@ HotelBook is a multi-hotel reservation REST API. Guests (USER) search hotels and
 - Validate every request body, params and query with Zod.
 - Never return passwordHash. Secrets live only in .env (never commit it, keep .env.example up to date).
 - Login errors are always "Invalid email or password" (no user enumeration).
-- File uploads: image MIME types only, size limit, random file names.
+- Password reset (USER accounts only) emails a link that works once for 30 minutes. The answer is the same for unknown emails. A password change ends older sessions, because JWTs carry a password version (src/utils/jwt.ts).
+- File uploads: image MIME types only, size limit (MAX_UPLOAD_SIZE_MB), content (magic bytes) check, random file names. At most MAX_IMAGES (src/config/limits.ts, currently 10) images per request and per hotel/room.
+- Rate limiting (express-rate-limit) is on for the API, login, register, password reset and uploads. Tests turn it off with RATE_LIMIT_ENABLED=false.
 - Do not log passwords, tokens or Authorization headers.
 
 ## Commands
-- npm run dev, npm test, npm run typecheck
+- In backend/: npm run dev, npm test, npm run typecheck, npm run build
 - npx prisma migrate dev --name <name>, npx prisma generate, npx prisma db seed
+- In frontend/: npm run lint, npm run typecheck, npm run build
+- Docker (repo root): docker compose up --build -d. API docs: /docs (Swagger UI) and /openapi.json.
+- CI: .github/workflows/ci.yml runs typecheck, tests, build and the Docker image build.
+
+## Safety rules for AI tools
+- Never run `docker compose down -v`, `prisma migrate reset`, `git push --force` or delete files outside the project without asking first.
+- Never read, print or commit .env files.
+- Do not commit or push unless asked. Do not change the project scope (extras, models, rules) without asking.
+- After changing code, run `npm run typecheck` and `npm test` (in backend/) and show the result.

@@ -1,7 +1,7 @@
-import { createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { expect, test, type Response } from '@playwright/test';
 
-test.skip(!process.env.HOTELBOOK_PAYMENT_E2E, 'Requires an isolated real backend and a webhook signing key');
+test.skip(!process.env.HOTELBOOK_PAYMENT_E2E, 'Requires an isolated real backend');
 
 const isPost = (path: string) => (response: Response) =>
   new URL(response.url()).pathname === path && response.request().method() === 'POST';
@@ -12,9 +12,7 @@ function dateIn(days: number) {
   return date.toISOString().slice(0, 10);
 }
 
-test('registers, reserves and displays confirmation from a real signed webhook', async ({ page, request }, info) => {
-  const secret = process.env.HOTELBOOK_E2E_WEBHOOK_SECRET;
-  expect(secret?.length, 'Set the isolated backend webhook signing key').toBeGreaterThanOrEqual(32);
+test('registers, reserves and pays with a test card against the real API', async ({ page, request }, info) => {
   const suffix = { desktop: 15, tablet: 23, mobile: 31 }[info.project.name] ?? 39;
 
   await page.goto('/');
@@ -49,31 +47,24 @@ test('registers, reserves and displays confirmation from a real signed webhook',
   expect(booking.status).toBe('PENDING');
   await expect(page.getByText(`Rezervasiya #${booking.id} yaradıldı.`)).toBeVisible();
 
-  const started = page.waitForResponse(isPost(`/api/bookings/${booking.id}/pay`));
-  await page.getByRole('button', { name: 'Test ödənişini başlat' }).click();
-  const paymentResponse = await started;
-  expect(paymentResponse.status()).toBe(201);
-  const { data: payment } = await paymentResponse.json() as { data: { id: number; status: string; amount: string } };
-  expect(payment.status).toBe('PENDING');
+  await page.getByRole('button', { name: 'Kartla ödə' }).click();
+  await page.getByLabel('Kart nömrəsi').fill('4242424242424242');
+  await page.getByLabel('Kart sahibinin adı').fill('HotelBook E2E');
+  await page.getByLabel('Bitmə tarixi').fill('1299');
+  await page.getByLabel('CVC').fill('123');
+  const screenshots = process.env.HOTELBOOK_SCREENSHOTS_PATH;
+  if (screenshots) await page.screenshot({ path: `${screenshots}/payment-card-${info.project.name}.png`, animations: 'disabled', scale: 'css' });
+  const charged = page.waitForResponse(isPost(`/api/bookings/${booking.id}/pay/card`));
+  await page.getByRole('button', { name: /₼ ödə$/ }).click();
+  const paymentResponse = await charged;
+  expect(paymentResponse.status()).toBe(200);
+  const { data: payment } = await paymentResponse.json() as { data: { status: string; amount: string } };
+  expect(payment.status).toBe('PAID');
   expect(payment.amount).toBe(booking.totalPrice);
-  await expect(page.getByText(`Test ödənişi #${payment.id} yaradıldı.`, { exact: false })).toBeVisible();
 
-  const payload = JSON.stringify({ eventId: randomUUID(), paymentId: payment.id, status: 'PAID' });
-  const signature = createHmac('sha256', secret!).update(payload).digest('hex');
-  const webhook = () => request.post('/api/payments/webhook', {
-    data: payload,
-    headers: { 'Content-Type': 'application/json', 'X-Payment-Signature': signature },
-  });
-  const processed = await webhook();
-  expect(processed.status()).toBe(200);
-  expect(await processed.json()).toMatchObject({ data: { duplicate: false } });
-  const repeated = await webhook();
-  expect(repeated.status()).toBe(200);
-  expect(await repeated.json()).toMatchObject({ data: { duplicate: true } });
-
-  await page.getByRole('button', { name: 'Rezervasiyaları yenilə' }).click();
+  await expect(page.getByText(/Ödəniş uğurludur/)).toBeVisible();
   await expect(page.getByText('Təsdiqlənib', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Test ödənişini başlat' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Kartla ödə' })).toHaveCount(0);
   const saved = await request.get(`/api/bookings/${booking.id}`, { headers: { Authorization: `Bearer ${token}` } });
   expect(saved.status()).toBe(200);
   expect(await saved.json()).toMatchObject({ data: { id: booking.id, status: 'CONFIRMED' } });
@@ -81,6 +72,5 @@ test('registers, reserves and displays confirmation from a real signed webhook',
   await page.reload();
   await page.getByRole('button', { name: 'Rezervasiyalar', exact: true }).click();
   await expect(page.getByText('Təsdiqlənib', { exact: true })).toBeVisible();
-  const screenshots = process.env.HOTELBOOK_SCREENSHOTS_PATH;
   if (screenshots) await page.screenshot({ path: `${screenshots}/payment-confirmed-${info.project.name}.png`, animations: 'disabled', scale: 'css' });
 });

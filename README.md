@@ -85,6 +85,19 @@ npm run dev
 
 Demo məlumatı lazımdırsa, **yalnız lokal demo bazasında** və **`backend` qovluğunda** `npm exec -- prisma db seed` işlət. **Seed mövcud otel, istifadəçi, rezervasiya, ödəniş və rəy məlumatlarını silir.**
 
+Mövcud məlumatı silmədən Lənkəran, Şuşa, İsmayıllı, Qax və Quba üçün demo otelləri əlavə etmək istəyirsənsə, `backend` qovluğunda `npm run db:add-hotels` işlət. Artıq mövcud olan otellər təkrar yaradılmır.
+
+## Test kartı ilə ödəniş
+
+Frontend-də rezervasiyanın yanında **Kartla ödə** düyməsini bas və test kartını yaz. Gələcək bitmə tarixi və istənilən 3 rəqəmli CVC işləyir. Həqiqi pul çıxılmır, kart məlumatı saxlanılmır və başqa kart nömrələri qəbul olunmur.
+
+| Kart | Nəticə |
+|---|---|
+| `4242 4242 4242 4242`, `5555 5555 5555 4444` | Ödəniş `PAID`, rezervasiya `CONFIRMED` olur |
+| `4000 0000 0000 0002` | Kart rədd edilir, başqa kartla yenidən cəhd etmək olar |
+
+API ünvanı: `POST /api/bookings/{id}/pay/card`. İmzalı webhook ilə təsdiq aşağıdakı kimi işləməyə davam edir.
+
 ## Swagger və mock ödəniş demosu
 
 - [Swagger UI](http://localhost:5000/docs)
@@ -147,11 +160,17 @@ Gmail göndərişini aktivləşdirdikdən sonra yeni rezervasiya `CONFIRMED` sta
    ```
 
 3. Docker istifadə edirsənsə, **repo kökündə** `docker compose up --build -d` işlət. Lokal Node.js istifadə edirsənsə, **`backend` qovluğunda** `npm ci` və `npm exec -- prisma migrate deploy`, `npm exec -- prisma generate` əmrlərini işlət və `npm run dev` ilə serveri aç.
-4. Frontend-də öz e-poçt ünvanınla yeni hesab yarat, rezervasiya et və yuxarıdakı imzalı mock webhook ilə ödənişi təsdiqlə. E-poçtun həmin ünvana gəlməsini gözlə. Göndəriş növbəsi təxminən hər 15 saniyədə yoxlanılır.
+4. Frontend-də öz e-poçt ünvanınla yeni hesab yarat, rezervasiya et və test kartı ilə ödə. E-poçtun həmin ünvana gəlməsini gözlə. Göndəriş növbəsi təxminən hər 15 saniyədə yoxlanılır.
 
 Məktub növbəsi rezervasiya təsdiqi ilə eyni transaction-da yaradılır. Təkrar webhook ikinci göndəriş tapşırığı yaratmır. SMTP xətalarında göndəriş yenidən sınanır. SMTP qəbulundan dərhal sonra server dayanarsa, növbənin təkrar işə düşməsi eyni məktubun təkrar çatmasına səbəb ola bilər. QR kodun check-in üçün avtomatik yoxlanılması ayrıca API funksiyasıdır.
 
 Avtomatik `booking-email.test.ts` testi göndəriş növbəsini, QR məzmununu və MIME məktubunu lokal transport ilə yoxlayır. Real Gmail hesabına qoşulmaq üçün göndərən hesabın App Password məlumatı tələb olunur.
+
+## Şifrə bərpası
+
+Qonaq giriş pəncərəsində **Şifrəni unutmusan?** seçib e-poçtunu yazır və məktubdakı linklə yeni şifrə təyin edir. Link 30 dəqiqə və bir dəfə işləyir. Şifrə dəyişəndə həmin hesabın köhnə girişləri bağlanır. Menecer və admin hesabları üçün link göndərilmir.
+
+Bunun üçün yuxarıdakı Gmail sazlaması (`BOOKING_EMAIL_ENABLED=true`) lazımdır, əks halda API `503` qaytarır. Linkdəki ünvan `APP_URL` dəyəridir (standart: `http://127.0.0.1:5173`). Deploy zamanı onu saytın öz ünvanı ilə əvəz et.
 
 ## Test və build
 

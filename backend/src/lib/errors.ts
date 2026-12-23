@@ -46,6 +46,12 @@ export class ValidationError extends AppError {
   }
 }
 
+export class ServiceUnavailableError extends AppError {
+  constructor(message = "Service unavailable") {
+    super(message, 503, "SERVICE_UNAVAILABLE");
+  }
+}
+
 export class TooManyRequestsError extends AppError {
   constructor(message = "Too many requests, please try again later") {
     super(message, 429, "TOO_MANY_REQUESTS");

@@ -46,7 +46,7 @@ const uploads = {
 };
 const errors: Record<number, string> = {
   400: "Invalid request", 401: "Authentication required", 403: "Role is forbidden",
-  404: "Resource not found", 409: "Conflicting state", 413: "Payload too large", 429: "Rate limit exceeded",
+  404: "Resource not found", 409: "Conflicting state", 413: "Payload too large", 429: "Rate limit exceeded", 503: "Email is not configured",
 };
 function response(description: string, data: object = {}, paginated = false) {
   return {
@@ -90,6 +90,12 @@ export const openapi = {
     "/auth/login": { post: operation("Auth", "Sign in", {
       requestBody: body(object(credentials, ["email", "password"])), data: ref("Session"), errors: [400, 401],
     }) },
+    "/auth/forgot-password": { post: operation("Auth", "Email a password reset link to a guest", {
+      requestBody: body(object({ email }, ["email"])), data: { nullable: true }, errors: [400, 503],
+    }) },
+    "/auth/reset-password": { post: operation("Auth", "Set a new password with the emailed token", {
+      requestBody: body(object({ token: string, password: credentials.password }, ["token", "password"])), data: { nullable: true }, errors: [400],
+    }) },
     "/auth/me": { get: operation("Auth", "Get current account", { roles: "Any signed-in user", data: ref("User") }) },
     "/hotels": {
       get: operation("Hotels", "List active hotels", { paginated: true, parameters: [...pagination,
@@ -111,7 +117,7 @@ export const openapi = {
       post: operation("Rooms", "Create room", { roles: "ADMIN or assigned MANAGER", requestBody: body(object(roomFields, ["roomNumber", "name", "type", "pricePerNight", "capacity"])), success: { "201": response("Room created") }, errors: [400, 404, 409] }),
     },
     "/rooms/available": { get: operation("Rooms", "Search by dates and guest count", {
-      paginated: true, parameters: [...roomFilters, query("city", city), query("checkIn", date, true), query("checkOut", date, true), query("guests", { ...id, maximum: 10 }, true)], errors: [400],
+      paginated: true, parameters: [...roomFilters, query("city", city), query("hotelId", id), query("checkIn", date, true), query("checkOut", date, true), query("guests", { ...id, maximum: 10 }, true)], errors: [400],
     }) },
     "/rooms/{id}": {
       parameters: [pathId()],
@@ -134,6 +140,10 @@ export const openapi = {
     "/bookings/{id}/pay": { parameters: [pathId()], post: operation("Payments", "Start or retrieve a pending mock payment", {
       roles: "USER and booking owner", success: { "200": response("Payment already pending", ref("Payment")), "201": response("Payment started", ref("Payment")) }, errors: [400, 404, 409],
     }) },
+    "/bookings/{id}/pay/card": { parameters: [pathId()], post: operation("Payments", "Pay with a test card and confirm the booking", {
+      roles: "USER and booking owner", requestBody: body(ref("CardPayment")),
+      data: { allOf: [ref("Payment"), object({ confirmationEmailQueued: boolean }, ["confirmationEmailQueued"])] }, errors: [400, 404, 409],
+    }) },
     "/payments/webhook": { post: operation("Payments", "Apply a signed mock payment result", {
       webhook: true, requestBody: body(ref("PaymentWebhook")), data: object({ eventId: string, duplicate: boolean }, ["eventId", "duplicate"]), errors: [400, 404, 409, 413],
     }) },
@@ -149,8 +159,9 @@ export const openapi = {
       Error: object({ success: { type: "boolean", enum: [false] }, message: string, code: string }, ["success", "message", "code"]),
       User: object({ id, name: string, email, role: { type: "string", enum: ["USER", "MANAGER", "ADMIN"] }, managedHotelId: { ...id, nullable: true } }),
       Session: object({ user: ref("User"), token: string }, ["user", "token"]),
-      Booking: object({ id, userId: id, roomId: id, checkIn: { type: "string", format: "date-time" }, checkOut: { type: "string", format: "date-time" }, guests: id, totalPrice: money, status: bookingStatus, expiresAt: { type: "string", format: "date-time", nullable: true }, room: { type: "object" } }),
+      Booking: object({ id, userId: id, roomId: id, checkIn: { type: "string", format: "date-time" }, checkOut: { type: "string", format: "date-time" }, guests: id, totalPrice: money, status: bookingStatus, expiresAt: { type: "string", format: "date-time", nullable: true }, room: { type: "object" }, review: { ...object({ rating: { ...id, maximum: 5 }, comment: { ...string, nullable: true } }), nullable: true } }),
       Payment: object({ id, bookingId: id, amount: money, provider: { type: "string", example: "mock" }, status: { type: "string", enum: ["PENDING", "PAID", "FAILED", "REFUNDED"] } }),
+      CardPayment: { ...object({ cardNumber: { ...string, example: "4242 4242 4242 4242", description: "Test cards only. 4000 0000 0000 0002 is declined." }, cardHolder: { ...string, minLength: 2, maxLength: 80 }, expiry: { ...string, example: "12/30" }, cvc: { ...string, example: "123" } }, ["cardNumber", "cardHolder", "expiry", "cvc"]), additionalProperties: false },
       PaymentWebhook: { ...object({ eventId: { ...string, minLength: 1, maxLength: 128, example: "mock-event-1" }, paymentId: id, status: { type: "string", enum: ["PAID", "FAILED"] } }, ["eventId", "paymentId", "status"]), additionalProperties: false },
     },
   },

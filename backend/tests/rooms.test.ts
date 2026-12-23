@@ -252,6 +252,18 @@ describe("GET /api/rooms/available", () => {
     expect(roomIds(byCity)).toEqual([gabalaRoom.id]);
   });
 
+  it("filters by hotel and still leaves out its booked and inactive rooms", async () => {
+    const { family, gabalaRoom } = await setupAvailability();
+    await createRoom(family.hotelId, { isActive: false });
+
+    const byHotel = await search(`${dates(11, 12)}&guests=1&hotelId=${family.hotelId}`);
+    const otherCity = await search(`${dates(11, 12)}&guests=1&hotelId=${gabalaRoom.hotelId}&city=Baku`);
+
+    expect(roomIds(byHotel)).toEqual([family.id]);
+    expect(byHotel.body.meta.total).toBe(1);
+    expect(roomIds(otherCity)).toEqual([]);
+  });
+
   it("returns the number of nights and the total price", async () => {
     await setupAvailability();
 
@@ -281,6 +293,7 @@ describe("GET /api/rooms/available", () => {
     ["a wrong date format", `checkIn=20-12-2027&checkOut=${futureDate(5)}&guests=1`],
     ["an impossible date", `checkIn=2027-02-31&checkOut=2027-03-05&guests=1`],
     ["an unknown room type", `${dates(10, 12)}&guests=1&type=LUX`],
+    ["an invalid hotel ID", `${dates(10, 12)}&guests=1&hotelId=abc`],
   ])("rejects %s with 400", async (_label, query) => {
     const res = await search(query);
 
