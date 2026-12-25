@@ -1,4 +1,4 @@
-# HotelBook backend
+# HotelBook
 
 ## HotelBook frontend
 
@@ -31,9 +31,147 @@ Canlı backend və demo otelləri hazırdırsa, Playwright testləri üçün eyn
 
 ## Backend
 
-HotelBook çox otelli rezervasiya REST API-sidir. `USER` boş otaq axtarır, rezervasiya edir və mock ödəniş başladır. `MANAGER` yalnız təyin olunduğu oteli idarə edir. `ADMIN` otelləri və menecer hesablarını idarə edir.
+HotelBook çox otelli rezervasiya REST API-sidir. Üç rol var:
 
-Node.js 24, Express 5, TypeScript, PostgreSQL 16, Prisma 7, Zod 4, JWT və Vitest istifadə olunur. Əsas əlaqələr [ER diaqramında](docs/er.png), ödəniş hadisələri daxil olmaqla aktual modellər [Prisma sxemində](backend/prisma/schema.prisma), biznes qaydaları isə [layihə planında](docs/capstone-plan.md) göstərilir.
+| Rol | Nə edə bilər |
+|---|---|
+| `USER` | Boş otaq axtarır, rezervasiya edir, ödəyir, ləğv edir və qaldıqdan sonra rəy yazır |
+| `MANAGER` | Yalnız təyin olunduğu otelin məlumatlarını, otaqlarını və rezervasiyalarını idarə edir |
+| `ADMIN` | Bütün otelləri, otaqları və rezervasiyaları idarə edir, menecer hesabı yaradır |
+
+**Texnologiyalar:** Node.js 24, Express 5, TypeScript (ESM), PostgreSQL 16, Prisma 7, Zod 4, JWT, Vitest və Docker.
+
+### Struktur
+
+Sorğu bu ardıcıllıqla işlənir: `route → middleware → controller → service → Prisma → PostgreSQL`.
+
+| Qovluq (`backend/`) | Vəzifəsi |
+|---|---|
+| `src/routes` | URL-lər və onlara aid middleware |
+| `src/middleware` | Giriş və rol yoxlaması, sorğu limiti, şəkil yükləmə, xəta cavabları |
+| `src/controllers` | Sorğunu yoxlayır, servisi çağırır, cavab göndərir |
+| `src/services` | Biznes məntiqi və verilənlər bazası əməliyyatları |
+| `src/schemas` | Zod ilə yoxlama sxemləri |
+| `src/config` | Mühit dəyişənləri və limitlər |
+| `src/lib`, `src/utils` | Prisma, logger, xəta sinifləri, Gmail, JWT və digər köməkçilər |
+| `prisma` | Verilənlər bazası sxemi, migration-lar və demo məlumat |
+| `tests` | Vitest və Supertest testləri |
+
+### Verilənlər bazası
+
+![HotelBook ER diaqramı](docs/er.png)
+
+9 model var. `User` və `Room` arasında çox-çox əlaqə `Booking` vasitəsilə qurulub. Tam təsvir [Prisma sxemindədir](backend/prisma/schema.prisma).
+
+### API endpoint-ləri
+
+Bütün ünvanlar `/api` ilə başlayır. Giriş tələb edən sorğulara `Authorization: Bearer <token>` başlığı əlavə olunur. Sorğu və cavab nümunələri [Swagger UI](http://localhost:5000/docs)-dadır.
+
+| Metod və ünvan | Kim | Təsvir |
+|---|---|---|
+| `GET /health` | Hamı | Serverin vəziyyəti |
+| `POST /auth/register` | Hamı | Qeydiyyat, həmişə `USER` yaradır |
+| `POST /auth/login` | Hamı | Giriş, JWT qaytarır |
+| `POST /auth/forgot-password` | Hamı | Şifrə bərpası linki göndərir |
+| `POST /auth/reset-password` | Hamı | Linkdəki token ilə yeni şifrə təyin edir |
+| `GET /auth/me` | Giriş edən | Cari istifadəçi |
+| `GET /hotels` | Hamı | Otellər: şəhər, ulduz və ada görə filtr, sıralama, səhifələmə |
+| `GET /hotels/:id` | Hamı | Otelin məlumatı |
+| `POST /hotels` | `ADMIN` | Otel yaradır |
+| `PUT /hotels/:id` | `ADMIN`, `MANAGER` | Oteli yeniləyir |
+| `PATCH /hotels/:id/status` | `ADMIN` | Oteli aktiv və ya deaktiv edir |
+| `POST /hotels/:id/images` | `ADMIN`, `MANAGER` | Otelə şəkil yükləyir |
+| `GET /hotels/:id/reviews` | Hamı | Otelin rəyləri |
+| `GET /hotels/:hotelId/rooms` | Hamı | Otelin otaqları |
+| `POST /hotels/:hotelId/rooms` | `ADMIN`, `MANAGER` | Otaq yaradır |
+| `GET /rooms/available` | Hamı | Tarix və qonaq sayına görə boş otaqlar |
+| `GET /rooms/:id` | Hamı | Otağın məlumatı |
+| `PUT /rooms/:id` | `ADMIN`, `MANAGER` | Otağı yeniləyir |
+| `PATCH /rooms/:id/status` | `ADMIN`, `MANAGER` | Otağı aktiv və ya deaktiv edir |
+| `POST /rooms/:id/images` | `ADMIN`, `MANAGER` | Otağa şəkil yükləyir |
+| `POST /bookings` | `USER` | Rezervasiya yaradır |
+| `GET /bookings/my` | `USER` | Öz rezervasiyaları |
+| `GET /bookings/:id` | Giriş edən | Yalnız icazəsi olan rezervasiya |
+| `PATCH /bookings/:id/cancel` | `USER` | Öz rezervasiyasını ləğv edir |
+| `POST /bookings/:id/pay` | `USER` | Mock ödəniş başladır |
+| `POST /bookings/:id/pay/card` | `USER` | Test kartı ilə ödəyir |
+| `POST /bookings/:id/review` | `USER` | `COMPLETED` rezervasiyaya rəy yazır |
+| `PATCH /bookings/:id/status` | `ADMIN`, `MANAGER` | Rezervasiyanın statusunu dəyişir |
+| `GET /bookings` | `ADMIN` | Bütün rezervasiyalar |
+| `GET /manager/bookings` | `MANAGER` | Öz otelinin rezervasiyaları |
+| `POST /admin/managers` | `ADMIN` | Menecer hesabı yaradır |
+| `POST /payments/webhook` | İmzalı sorğu | Mock ödənişin nəticəsini qəbul edir |
+
+### Cavab formatı
+
+```json
+{ "success": true, "message": "OK", "data": {} }
+```
+
+```json
+{ "success": false, "message": "Validation failed", "code": "VALIDATION_ERROR", "details": [] }
+```
+
+Səhifələnən siyahılarda `meta` sahəsi də olur: `page`, `limit`, `total`, `totalPages`. `details` yalnız əlavə məlumat olanda göndərilir. Production-dan kənar mühitdə xəta cavabına `stack` da əlavə olunur.
+
+| Kod | Mənası |
+|---|---|
+| `400` | Məlumat yanlışdır və ya kart rədd edilib |
+| `401` | Giriş edilməyib və ya token etibarsızdır |
+| `403` | Rolun bu əməliyyata icazəsi yoxdur |
+| `404` | Qeyd tapılmadı və ya başqasına aiddir |
+| `409` | Konflikt: tarix tutulub, status uyğun deyil, qeyd təkrarlanır |
+| `413` | Fayl və ya sorğu çox böyükdür |
+| `429` | Sorğu limiti aşılıb |
+| `503` | E-poçt göndərişi söndürülüb |
+
+### Əsas biznes qaydaları
+
+- **Eyni otaq üst-üstə düşən tarixlərə iki dəfə satılmır.** Yoxlama və yazma otaq sətri kilidlənmiş bir transaction-da icra olunur. Tarix tutulubsa, cavab `409`-dur.
+- Ümumi məbləği server hesablayır: `gecə sayı × gecəlik qiymət`. Sorğudakı qiymət nəzərə alınmır.
+- Status ardıcıllığı: `PENDING → CONFIRMED → CHECKED_IN → COMPLETED`. Ləğv yalnız `PENDING` və ya `CONFIRMED` statusunda, girişdən əvvəl mümkündür.
+- Ödəniş müddəti bitən `PENDING` rezervasiya avtomatik ləğv edilir və otaq boşalır.
+- Hər `COMPLETED` rezervasiyaya sahibi yalnız bir rəy yaza bilər.
+- Otel və otaqlar silinmir, yalnız deaktiv edilir.
+
+Bütün qaydalar [layihə planındadır](docs/capstone-plan.md).
+
+### Təhlükəsizlik
+
+- Şifrələr `bcrypt` ilə hash-lənir və cavablarda qaytarılmır.
+- Şifrə dəyişəndə əvvəl verilmiş JWT-lər etibarsız olur.
+- Başqasının rezervasiyasına və ya otelinə müraciət `404` qaytarır.
+- Body, params və query Zod ilə yoxlanılır.
+- API, giriş, qeydiyyat, şifrə bərpası və şəkil yükləmə üçün sorğu limiti var.
+- Yüklənən şəkillərin tipi, ölçüsü və məzmunu yoxlanılır, fayl adları təsadüfi yaradılır.
+- Ödəniş webhook-u HMAC-SHA256 imzası ilə qorunur və təkrar hadisə bir dəfə işlənir.
+
+### Mühit dəyişənləri
+
+Nümunə: [backend/.env.example](backend/.env.example). Aşağıda standart dəyəri olmayan və ya tez-tez dəyişilən ayarlar var.
+
+| Dəyişən | Məcburi | Təsvir |
+|---|---|---|
+| `DATABASE_URL` | Bəli | PostgreSQL ünvanı |
+| `JWT_SECRET` | Bəli | JWT açarı, ən az 32 simvol |
+| `PAYMENT_WEBHOOK_SECRET` | Bəli | Webhook imza açarı, ən az 32 simvol |
+| `PORT` | Xeyr | API portu, standart `5000` |
+| `CORS_ORIGIN` | Xeyr | İcazəli frontend ünvanları, vergüllə ayrılır |
+| `APP_URL` | Xeyr | Şifrə bərpası linkindəki frontend ünvanı |
+| `PAYMENT_WINDOW_MINUTES` | Xeyr | Ödəniş müddəti, standart 15 dəqiqə |
+| `MAX_UPLOAD_SIZE_MB` | Xeyr | Şəklin maksimum ölçüsü, standart 5 MB |
+| `BOOKING_EMAIL_ENABLED` | Xeyr | QR və şifrə bərpası məktubları, standart `false` |
+| `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD` | E-poçt aktivdirsə | Göndərən Gmail hesabı |
+
+### Demo hesablar
+
+Seed işlədildikdən sonra yaranır və yalnız lokal demo üçündür.
+
+| Rol | E-poçt | Şifrə |
+|---|---|---|
+| `ADMIN` | `admin@hotelbook.az` | `Admin123!` |
+| `MANAGER` | `manager.baku@hotelbook.az` | `Manager123!` |
+| `USER` | `user@hotelbook.az` | `User123!` |
 
 ## Lokal konfiqurasiya
 
